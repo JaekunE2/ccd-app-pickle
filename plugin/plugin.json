@@ -1,7 +1,7 @@
 {
   "id": "pickle",
   "name": "Pickle",
-  "description": "A chat with the Pickle phone agent: write web work (search, research, sign-ups, web forms) in the hub or from a session; Pickle checks a login-protected HTTPS address on its own schedule (HTML, JSON or MCP), writes back and can start conversations itself; replies show in the hub chat, on Telegram and as a notice in the session that asked. Optionally Pickle may open hub sessions (after your OK) and work in them",
+  "description": "A chat with the Pickle phone agent: write web work (search, research, sign-ups, web forms) in the hub or from a session; Pickle checks a login-protected HTTPS address on its own schedule (HTML, JSON or MCP), writes back and can start conversations itself; replies show in the hub chat, on Telegram and as a notice in the session that asked. Files go both ways as @F3 mentions: images show inline, call recordings are transcribed on this PC. Optionally Pickle may open hub sessions (after your OK) and work in them",
   "apiVersion": 1,
   "server": "server.js",
   "cli": "cli.js",
@@ -14,24 +14,32 @@
     "port",
     "public-url",
     "mode",
-    "cwd"
+    "cwd",
+    "to",
+    "note",
+    "stt",
+    "python",
+    "n"
   ],
   "help": [
-    "  pickle [ls] [--all] | add \"task\" [--title T] | show <id> | say <id> \"text\" | watch|unwatch <id> [--to t:N] | wait <id> | done|drop|reopen <id> | url | config [--public-url U] [--port N] | sessions [--mode off|ask|on] [--cwd DIR] | allow|deny <S1> | share|unshare t:N   web tasks for the Pickle agent; Pickle-opened sessions (plugin pickle)"
+    "  pickle [ls] [--all] | add \"task\" [--title T] | show <id> | say <id> \"text\" | attach <file> [--to P3] [--note N] | files | watch|unwatch <id> [--to t:N] | wait <id> | done|drop|reopen <id> | url | config [--public-url U] [--port N] [--stt auto|off|CMD] [--python PY] | sessions [--mode off|ask|on] [--cwd DIR] | allow|deny <S1> | share|unshare t:N   web tasks and files (@F3) for the Pickle agent; Pickle-opened sessions (plugin pickle)"
   ],
   "routes": [
     "GET  /api/plugins/pickle              tasks + external address + last Pickle visit",
     "POST /api/plugins/pickle/add          { text, title?, by? }  (by t:N = that session gets reply notices)",
     "POST /api/plugins/pickle/say          { id, text, by? }",
+    "POST /api/plugins/pickle/upload?name=&task=&note=  raw bytes → { id: 'F3', mention: '@F3' } (task: posted as your message)",
+    "POST /api/plugins/pickle/attach       { path, task?, note? }  a file on this PC",
+    "GET  /api/plugins/pickle/files | /f/<F3> | /f/<F3>/transcript",
     "POST /api/plugins/pickle/status       { id, status }",
     "POST /api/plugins/pickle/watch        { id, term: 't:N', on }",
-    "POST /api/plugins/pickle/config       { publicUrl?, port?, reset? }",
+    "POST /api/plugins/pickle/config       { publicUrl?, port?, stt?, python?, sttLang?, reset? }",
     "POST /api/plugins/pickle/login        { user, password } | { clear: true }",
     "POST /api/plugins/pickle/rotate       new secret address (the old one stops working)",
     "POST /api/plugins/pickle/sessions/decide { id: 'S1', ok }   allow / deny a session Pickle asked to open",
     "POST /api/plugins/pickle/sessions/share  { term: 't:N', on }  let Pickle type into / read one of your sessions",
     "POST /api/plugins/pickle/sessions/mode   { mode?: off|ask|on, cwd? }",
-    "external listener 127.0.0.1:<port>: /login, /, /tasks, /t/<id>, /t/<id>/reply, /new, /sessions, /sessions/new, /s/<n>, /s/<n>/send|stop|close, /mcp (put an HTTPS relay in front)"
+    "external listener 127.0.0.1:<port>: /login, /, /tasks, /t/<id>, /t/<id>/reply, /new, /upload, /files, /f/<id>[/transcript], /sessions, /sessions/new, /s/<n>, /s/<n>/send|stop|close, /mcp (put an HTTPS relay in front)"
   ],
   "requires": {
     "ccd": ">=1.0.0"

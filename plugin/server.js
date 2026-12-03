@@ -29,6 +29,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { createSessions } = require('./sessions');
+const { createFiles, parseMultipart } = require('./files');
 
 const STATUSES = ['open', 'doing', 'done', 'blocked', 'dropped'];
 const STATUS_KO = { open: '대기', doing: '진행 중', done: '완료', blocked: '막힘', dropped: '취소' };
@@ -129,7 +130,8 @@ function createStore(dir) {
 
 // ---------- pages for Pickle ----------
 const whoOf = (m) => (m.from === 'me' ? 'user' : m.from === 'pickle-act' ? 'pickle' : m.from);
-const taskJson = (it) => ({
+const taskJson = (it, files = null, base = '') => ({
+  ...(files ? (() => { const fs_ = files.mentioned([it.text, ...(it.messages || []).map((m) => m.text || '')]); return fs_.length ? { files: fs_.map((f) => files.pub(f, base)) } : {}; })() : {}),
   id: it.id, title: it.title, status: it.status, created: it.createdAt, updated: it.updatedAt, started_by: it.origin === 'pickle' ? 'pickle' : 'user', request: it.text,
   messages: (it.messages || []).filter((m) => m.text || m.status).map((m) => ({ at: m.at, from: whoOf(m), ...(m.text ? { text: m.text } : {}), ...(m.status ? { status: m.status } : {}) })),
 });
@@ -149,7 +151,7 @@ function guideText(base, sessMode = 'off') {
     `- 작업 하나 보기·답장 (HTML 양식): ${base}/t/<id>  (예: ${base}/t/P1)`,
     `- 답장 (POST, 양식 또는 JSON): ${base}/t/<id>/reply  { "text": "...", "status": "doing" | "done" | "blocked" }`,
     `- 먼저 말 걸기 (새 대화, POST 양식 또는 JSON): ${base}/new  { "title": "...", "text": "...", "status": "blocked" | "doing" | "done" }  — 사용자에게 묻거나 알릴 일이 생겼을 때`,
-    `- MCP (streamable HTTP): ${base}/mcp  — tools: list_tasks, get_task, reply_task, new_message${sessMode === 'off' ? '' : ', list_sessions, open_session, read_session, send_session, stop_session, close_session'}`,
+    `- MCP (streamable HTTP): ${base}/mcp  — tools: list_tasks, get_task, reply_task, new_message, upload_file, list_files, get_file${sessMode === 'off' ? '' : ', list_sessions, open_session, read_session, send_session, stop_session, close_session'}`,
     ...(sessMode === 'off' ? [] : [
       '',
       '## 관제 세션 쓰기 / Hub sessions',
@@ -161,6 +163,16 @@ function guideText(base, sessMode = 'off') {
       '- 세션이 working 이면 끝날 때까지 기다렸다가(몇 분 간격으로 다시 보기) 답을 읽고 다음 지시를 보냅니다. needs-input 이면 사용자의 확인을 기다리는 중입니다.',
       '- 내가 연 세션과 사용자가 공유한 세션(사용자가 "전부 공유"를 켜면 사용자의 모든 세션)이 목록에 보이고 쓸 수 있습니다. 사용자의 세션에는 사용자가 맡긴 일만 보내고, 결과는 관련 작업(task)에도 답장으로 요약해 둡니다.',
     ]),
+    '',
+    '## 파일 주고받기 / Files (이미지·통화 녹음·문서)',
+    `- 올리기 (POST, 50 MB까지): ${base}/upload?name=<file.ext>&task=P3&note=설명  — 본문에 파일 바이트를 그대로 (raw). JSON { "name", "data": base64, "task"?, "note"? } 이나 HTML 양식(multipart, 필드 file)도 됩니다.`,
+    '  → 답: { "id": "F3", "mention": "@F3", "url": ... }. task 를 주면 그 작업에 "@F3 설명" 답장이 자동으로 붙습니다.',
+    '- 멘션: 답장·새 대화·세션에 보내는 글에 @F3 처럼 적으면 그 파일을 가리킵니다. 관제 화면에서는 이미지는 바로 보이고, 녹음은 재생기와 받아쓰기로, 다른 파일은 내려받기 링크로 보입니다.',
+    '  예) 답장: "견적서 캡처입니다 @F3" · 세션에: "@F5 통화 녹음 받아쓰기를 읽고 일정만 정리해 줘" (세션에는 @F5 가 PC 안의 파일 경로로 바뀌어 전달됩니다)',
+    `- 사용자가 보낸 파일: 작업 JSON 의 files 목록(url) 또는 ${base}/files 에서 받습니다. 내려받기: ${base}/f/F3`,
+    `- 통화 녹음(m4a·mp3·wav·amr 등)은 올리면 관제 PC가 자동으로 받아쓰기합니다. 끝나면 ${base}/f/F3/transcript (텍스트). 녹음은 받아쓰기를 따로 하지 말고 그대로 올리세요.`,
+    '- 이미지(스크린샷·사진)는 결과 확인용으로 그대로 올리면 됩니다. 결과 글에 "@F3" 를 함께 적어 주세요.',
+    `- MCP: upload_file { name, data(base64), task?, note? }, list_files, get_file { id } (작은 파일은 base64, 녹음은 받아쓰기 포함)`,
     '',
     '## 규칙 / Rules',
     '- 작업을 시작하면 status=doing 으로 짧게 알리고, 끝나면 결과를 적고 status=done 으로 바꿉니다.',
@@ -192,14 +204,23 @@ function listPage(store, base, sessMode) {
     <b>${esc(it.title)}</b><div><small>${utc(it.updatedAt)}</small></div></a>`).join('');
   return page('작업 요청함', `<h1>작업 요청함 (Hub → Pickle)</h1>
     <h2>처리할 작업 ${items.length}개</h2>${rows || '<p>지금은 처리할 작업이 없습니다. / No tasks right now.</p>'}
-    <p><a href="${esc(base)}/tasks?all=1">모든 작업 (JSON)</a>${sessMode === 'off' ? '' : ` · <a href="${esc(base)}/sessions"><b>관제 세션</b></a>`}</p>
+    <p><a href="${esc(base)}/tasks?all=1">모든 작업 (JSON)</a> · <a href="${esc(base)}/files">파일</a>${sessMode === 'off' ? '' : ` · <a href="${esc(base)}/sessions"><b>관제 세션</b></a>`}</p>
     <h2>먼저 말 걸기 / New message to the user</h2>
     <form method="post" action="${esc(base)}/new"><p><input type="text" name="title" placeholder="제목"></p><textarea name="text" rows="4" placeholder="사용자에게 묻거나 알릴 내용"></textarea>
     <p><label><input type="radio" name="status" value="blocked" checked> 답이 필요함 (blocked)</label> &nbsp; <label><input type="radio" name="status" value="done"> 알림만 (done)</label></p><button type="submit">보내기 / Send</button></form>
     <h2>안내 / Guide</h2><pre>${esc(guideText(base, sessMode))}</pre>`);
 }
 
-function chatHtml(it) {
+// @F3 in Pickle's pages: a link (images also inline)
+const linkFiles = (html, files, base) => (files ? html.replace(/@F(\d+)\b/g, (m, n) => {
+  const f = files.find(`F${n}`); if (!f) return m;
+  const u = `${esc(base)}/f/F${n}`;
+  return `<a href="${u}">@F${n} ${esc(f.name)}</a>${f.kind === 'image' ? `<br><img src="${u}" alt="" style="max-width:100%;max-height:320px;border-radius:8px">` : ''}${f.transcript?.status === 'done' ? ` · <a href="${u}/transcript">받아쓰기</a>` : ''}`;
+}) : html);
+function chatHtml(it, files = null, base = '') {
+  return linkFiles(chatHtml_(it), files, base);
+}
+function chatHtml_(it) {
   const first = `<div class="b ${it.origin === 'pickle' ? 'pickle' : 'user'}"><small>${it.origin === 'pickle' ? 'Pickle (you)' : 'user'} · ${utc(it.createdAt)}</small>${esc(it.text)}</div>`;
   return first + (it.messages || []).filter((m) => m.text || m.status).map((m) => {
     const who = whoOf(m);
@@ -208,13 +229,15 @@ function chatHtml(it) {
   }).join('');
 }
 
-function taskPage(it, base) {
+const uploadForm = (base, task) => `<details><summary>파일 올리기 / Upload a file (이미지·녹음·문서, 50 MB)</summary><form method="post" action="${esc(base)}/upload" enctype="multipart/form-data">
+    ${task ? `<input type="hidden" name="task" value="${esc(task)}">` : ''}<p><input type="file" name="file" required></p><p><input type="text" name="note" placeholder="설명 (선택)"></p><button type="submit">올리기 / Upload</button></form></details>`;
+function taskPage(it, base, files = null) {
   return page(`${it.id} ${it.title}`, `<p><a href="${esc(base)}/">← 목록</a></p><h1>${esc(it.id)} · ${esc(it.title)}</h1>
-    <p><span class="s">status: ${esc(it.status)}</span></p><div class="chat">${chatHtml(it)}</div>
+    <p><span class="s">status: ${esc(it.status)}</span></p><div class="chat">${chatHtml(it, files, base)}</div>
     ${it.status === 'dropped' ? '<p>사용자가 취소한 작업입니다. / Cancelled by the user.</p>' : `<div class="comp">
     <form method="post" action="${esc(base)}/t/${esc(it.id)}/reply"><textarea name="text" rows="4" placeholder="진행 상황이나 결과 (찾은 내용, 출처 링크, 한 일)"></textarea>
     <p><label><input type="radio" name="status" value="doing" checked> doing</label> &nbsp; <label><input type="radio" name="status" value="done"> done</label> &nbsp; <label><input type="radio" name="status" value="blocked"> blocked</label>
-    &nbsp; <button type="submit">보내기 / Send</button></p></form></div>`}`);
+    &nbsp; <button type="submit">보내기 / Send</button></p></form>${files ? uploadForm(base, it.id) : ''}</div>`}`);
 }
 
 function sessionsPage(s, base) {
@@ -249,6 +272,13 @@ const MCP_TOOLS = [
   { name: 'new_message', description: 'Start a new conversation with the user (a question, or news they should see). status: blocked = you need an answer (default), doing, done = just letting them know.',
     inputSchema: { type: 'object', properties: { title: { type: 'string' }, text: { type: 'string' }, status: { type: 'string', enum: PICKLE_STATUSES } }, required: ['text'] } },
 ];
+const FILE_TOOLS = [
+  { name: 'upload_file', description: 'Upload a file for the user (an image, a call recording, a document; up to ~10 MB through MCP, use POST /upload for larger). Returns its id: write @F3 in a reply to show it. With task, the file is posted to that task at once. Audio is transcribed on the user\'s PC.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'file name with extension, e.g. call.m4a' }, data: { type: 'string', description: 'base64 bytes' }, task: { type: 'string' }, note: { type: 'string' } }, required: ['name', 'data'] } },
+  { name: 'list_files', description: 'Files shared between you and the user (newest first), with download URLs and transcript status.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'get_file', description: 'One file: details, the transcript of a recording, and for files up to 5 MB the bytes as base64 (set data=false to skip them).',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'e.g. F3 or @F3' }, data: { type: 'boolean' } }, required: ['id'] } },
+];
 const SESSION_TOOLS = [
   { name: 'list_sessions', description: 'Hub sessions you may use (ones you opened and ones the user shared with you) and your open-session requests.',
     inputSchema: { type: 'object', properties: {} } },
@@ -270,7 +300,7 @@ async function mcpSessionCall(sessions, name, a) {
   if (name === 'close_session') return sessions.close(a.term);
   return undefined;
 }
-async function mcpCall(store, msg, base, sessions, onReply) {
+async function mcpCall(store, msg, base, sessions, onReply, files = null, onUpload = null) {
   const { id, method, params } = msg || {};
   const ok = (result) => ({ jsonrpc: '2.0', id, result });
   const err = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -280,13 +310,26 @@ async function mcpCall(store, msg, base, sessions, onReply) {
   }
   if (method === 'ping') return ok({});
   const sessOn = sessions && sessions.mode() !== 'off';
-  if (method === 'tools/list') return ok({ tools: sessOn ? MCP_TOOLS.concat(SESSION_TOOLS) : MCP_TOOLS });
+  if (method === 'tools/list') return ok({ tools: MCP_TOOLS.concat(files ? FILE_TOOLS : [], sessOn ? SESSION_TOOLS : []) });
   if (method === 'tools/call') {
     const a = params?.arguments || {};
     const text = (v) => ok({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 1) }] });
     try {
-      if (params?.name === 'list_tasks') { store.visit('mcp'); return text({ tasks: store.fresh().items.filter((x) => a.all || store.forPickle(x)).map(taskJson) }); }
-      if (params?.name === 'get_task') return text(taskJson(store.need(a.id)));
+      if (params?.name === 'list_tasks') { store.visit('mcp'); return text({ tasks: store.fresh().items.filter((x) => a.all || store.forPickle(x)).map((x) => taskJson(x, files, base)) }); }
+      if (params?.name === 'get_task') return text(taskJson(store.need(a.id), files, base));
+      if (files && params?.name === 'upload_file') {
+        const buf = Buffer.from(String(a.data || ''), 'base64');
+        const f = await files.save(buf, { name: a.name, by: 'pickle', task: a.task && store.need(a.task).id, note: a.note });
+        onUpload?.(f);
+        return text({ ok: true, ...files.pub(f, base) });
+      }
+      if (files && params?.name === 'list_files') return text({ files: files.list().slice().reverse().slice(0, 100).map((f) => files.pub(f, base)) });
+      if (files && params?.name === 'get_file') {
+        const f = files.need(a.id), out = files.pub(f, base);
+        if (f.transcript?.status === 'done') out.transcript_text = files.transcript(f.id).slice(0, 200000);
+        if (a.data !== false && f.size <= 5 * 1024 * 1024) out.data = require('fs').readFileSync(f.path).toString('base64');
+        return text(out);
+      }
       if (params?.name === 'reply_task') { const it = store.pickleReply(a.id, a.text, a.status); onReply?.(it); return text({ ok: true, id: it.id, status: it.status }); }
       if (params?.name === 'new_message') { const it = store.add({ text: a.text, title: a.title, by: 'pickle', origin: 'pickle', status: a.status }); onReply?.(it); return text({ ok: true, id: it.id, status: it.status }); }
       if (sessOn && SESSION_TOOLS.some((t) => t.name === params?.name)) return text(await mcpSessionCall(sessions, params.name, a));
@@ -350,7 +393,7 @@ function createAuth(dir) {
   };
 }
 
-function createPickleServer({ store, getKey, publicBase, onReply, auth = null, sessions = null, log = () => {} }) {
+function createPickleServer({ store, getKey, publicBase, onReply, auth = null, sessions = null, files = null, onUpload = null, log = () => {} }) {
   const hits = new Map();   // ip -> [count, windowStart]
   const limited = (ip) => {
     const t = Date.now(), h = hits.get(ip) || [0, t];
@@ -367,6 +410,12 @@ function createPickleServer({ store, getKey, publicBase, onReply, auth = null, s
     const chunks = []; let n = 0;
     req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { bad(Object.assign(new Error('body too large'), { code: 413 })); req.destroy(); } else chunks.push(c); });
     req.on('end', () => ok(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', bad);
+  });
+  const readBuf = (req, max) => new Promise((ok, bad) => {
+    const chunks = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > max) { bad(Object.assign(new Error('file over 50 MB'), { code: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => ok(Buffer.concat(chunks)));
     req.on('error', bad);
   });
   const parse = (raw, type) => {
@@ -465,14 +514,47 @@ function createPickleServer({ store, getKey, publicBase, onReply, auth = null, s
           return send(res, 303, 'text/plain; charset=utf-8', 'ok', { location: rest[2] === 'close' ? `${base}/sessions` : `${base}/s/${rest[1]}` });
         }
       }
+      // files: upload (raw bytes + ?name=, JSON base64, or an HTML multipart form), list, download, transcript
+      if (files && rest[0] === 'upload' && rest.length === 1) {
+        if (req.method !== 'POST') return send(res, 405, 'text/plain; charset=utf-8', 'use POST: raw bytes with ?name=file.ext[&task=P3&note=…], JSON { name, data (base64), task?, note? }, or a multipart form (field file)', { allow: 'POST' });
+        const type = String(req.headers['content-type'] || '');
+        let f, task, form = false;
+        if (/multipart\/form-data/i.test(type)) {
+          const m = parseMultipart(await readBuf(req, files.MAX_FILE + 1024 * 1024), type);
+          if (!m.file) throw Object.assign(new Error('no file in the form (field file)'), { code: 400 });
+          task = m.fields.task; form = true;
+          f = await files.save(m.file.data, { name: m.file.name, by: 'pickle', task: task && store.need(task).id, note: m.fields.note });
+        } else if (/json/i.test(type)) {
+          const b = JSON.parse((await readBuf(req, Math.ceil(files.MAX_FILE * 1.4))).toString('utf8') || '{}');
+          task = b.task;
+          f = await files.save(Buffer.from(String(b.data || ''), 'base64'), { name: b.name, by: 'pickle', task: task && store.need(task).id, note: b.note });
+        } else {
+          task = url.searchParams.get('task') || '';
+          const name = url.searchParams.get('name') || req.headers['x-filename'] || '';
+          if (!name) throw Object.assign(new Error('?name=file.ext required (the extension decides image / audio / file)'), { code: 400 });
+          f = await files.save(req, { name, by: 'pickle', task: task && store.need(task).id, note: url.searchParams.get('note') || '' });
+        }
+        onUpload?.(f);
+        if (form) return send(res, 303, 'text/plain; charset=utf-8', 'uploaded', { location: f.task ? `${base}/t/${f.task}` : `${base}/files` });
+        return json(res, 200, { ok: true, ...files.pub(f, base) });
+      }
+      if (files && rest[0] === 'files' && rest.length === 1 && req.method === 'GET') {
+        const list = files.list().slice().reverse().slice(0, 200);
+        if (wantsJson() || url.searchParams.get('json') === '1') return json(res, 200, { upload: `${base}/upload?name=<file>&task=<id>`, files: list.map((f) => files.pub(f, base)) });
+        const rows = list.map((f) => `<div class="t"><span class="s">@${esc(f.id)}</span><span class="s">${esc(f.kind)}</span><a href="${esc(base)}/f/${esc(f.id)}">${esc(f.name)}</a> <small>${esc(f.by === 'pickle' ? 'Pickle' : 'user')} · ${Math.ceil(f.size / 1024)} KB${f.task ? ` · ${esc(f.task)}` : ''}${f.transcript ? ` · 받아쓰기 ${f.transcript.status === 'done' ? `<a href="${esc(base)}/f/${esc(f.id)}/transcript">보기</a>` : esc(f.transcript.status)}` : ''}</small></div>`).join('');
+        return send(res, 200, 'text/html; charset=utf-8', page('파일', `<p><a href="${esc(base)}/">← 작업 목록</a></p><h1>파일 / Files</h1>${uploadForm(base, '')}${rows || '<p>아직 없습니다.</p>'}`));
+      }
+      if (files && rest[0] === 'f' && rest[1] && req.method === 'GET' && (rest.length === 2 || (rest.length === 3 && rest[2] === 'transcript'))) {
+        return files.send(res, rest[1], { transcriptOnly: rest.length === 3, extraHeaders: { 'x-robots-tag': 'noindex', 'referrer-policy': 'same-origin' } });
+      }
       if (req.method === 'GET' && rest[0] === 'tasks' && rest.length === 1) {
         store.visit('json');
         const all = url.searchParams.get('all') === '1';
-        return json(res, 200, { guide: `${base}/llms.txt`, reply: `${base}/t/<id>/reply`, tasks: store.fresh().items.filter((x) => all || store.forPickle(x)).map(taskJson) });
+        return json(res, 200, { guide: `${base}/llms.txt`, reply: `${base}/t/<id>/reply`, ...(files ? { upload: `${base}/upload?name=<file>&task=<id>`, files: `${base}/files` } : {}), tasks: store.fresh().items.filter((x) => all || store.forPickle(x)).map((x) => taskJson(x, files, base)) });
       }
       if (rest[0] === 't' && rest[1] && rest.length === 2 && req.method === 'GET') {
         const it = store.need(rest[1]);
-        return /json/.test(req.headers.accept || '') && !/html/.test(req.headers.accept || '') ? json(res, 200, taskJson(it)) : send(res, 200, 'text/html; charset=utf-8', taskPage(it, base));
+        return /json/.test(req.headers.accept || '') && !/html/.test(req.headers.accept || '') ? json(res, 200, taskJson(it, files, base)) : send(res, 200, 'text/html; charset=utf-8', taskPage(it, base, files));
       }
       if (rest[0] === 't' && rest[1] && rest[2] === 'reply' && rest.length === 3 && req.method === 'POST') {
         const b = parse(await readBody(req), req.headers['content-type']);
@@ -489,7 +571,7 @@ function createPickleServer({ store, getKey, publicBase, onReply, auth = null, s
         const batch = Array.isArray(msg) ? msg : [msg];
         const out = [];
         for (const m of batch) {
-          const r = await mcpCall(store, m, base, sessions, (it) => { try { onReply?.(it); } catch {} });
+          const r = await mcpCall(store, m, base, sessions, (it) => { try { onReply?.(it); } catch {} }, files, onUpload);
           if (r && m?.id !== undefined) out.push(r);
         }
         if (!out.length) return send(res, 202, 'text/plain', '');
@@ -510,7 +592,8 @@ function configFromSettings(s) {
   if (!s || !Object.keys(s).some((k) => k.startsWith('PICKLE_'))) return null;
   const off = (v) => /^(0|false|no|off)$/i.test(String(v ?? '').trim());
   return { port: Number(s.PICKLE_PORT) || undefined, host: s.PICKLE_HOST || undefined, publicUrl: s.PICKLE_PUBLIC_URL || '',
-    notifySessions: !off(s.PICKLE_NOTIFY_SESSIONS), publicMode: s.PICKLE_PUBLIC_MODE || undefined, sessions: s.PICKLE_SESSIONS || undefined, shareAll: /^(1|true|yes|on)$/i.test(String(s.PICKLE_SHARE_ALL || '')), sessionCwd: s.PICKLE_SESSION_CWD || undefined };
+    notifySessions: !off(s.PICKLE_NOTIFY_SESSIONS), publicMode: s.PICKLE_PUBLIC_MODE || undefined, sessions: s.PICKLE_SESSIONS || undefined, shareAll: /^(1|true|yes|on)$/i.test(String(s.PICKLE_SHARE_ALL || '')), sessionCwd: s.PICKLE_SESSION_CWD || undefined,
+    stt: s.PICKLE_STT || undefined, python: s.PICKLE_PYTHON || undefined, sttLang: s.PICKLE_STT_LANG ?? undefined };
 }
 const SESSION_MODES = ['off', 'ask', 'on'];
 const PUBLIC_MODES = ['auto', '443', 'any'];
@@ -581,10 +664,29 @@ module.exports = function picklePlugin(api) {
   const sessCwd = () => String(override().sessionCwd || C.sessionCwd || path.join(require('os').homedir(), 'pickle-work'));
   const event = () => { try { api.hub.publishEvent?.('pickle', { at: Date.now() }); } catch {} };
   const sessions = createSessions({ dir: api.dataDir, approvalsDir: path.join(api.baseDir, 'approvals'), ccd, store, tell, log: (m) => api.log?.(m),
-    getMode: sessMode, getCwd: sessCwd, getShareAll: () => !!(override().shareAll ?? C.shareAll), onChange: event });
+    getMode: sessMode, getCwd: sessCwd, getShareAll: () => !!(override().shareAll ?? C.shareAll), onChange: event, expand: (s) => files.expand(s) });
+  // files (@F3): uploads both ways; audio is transcribed here (faster-whisper through the GPU queue, or a command)
+  const sttCfg = () => {
+    const o = override(), v = String(o.stt ?? C.stt ?? 'auto').trim();
+    const mode = /^(off|0|false|no)$/i.test(v) ? 'off' : /^(auto|on|1|true|yes)$/i.test(v) ? 'auto' : 'command';
+    let command = null;
+    if (mode === 'command') { try { command = JSON.parse(v); } catch { command = v.split(/\s+/); } }
+    return { mode, command, python: o.python || C.python || 'python', lang: String(o.sttLang ?? C.sttLang ?? ''), model: 'large-v3' };
+  };
+  const files = createFiles({ dir: api.dataDir, stt: sttCfg, log: (m) => api.log?.(m), onChange: event,
+    run: (argv, custom) => ccd(custom ? argv : ['gpu', 'run', '--mem', '6G', '--est', '15m', '--label', 'pickle-stt', '--', ...argv], 4 * 3600e3),
+    onTranscript: (f) => {
+      const tasks = new Set([f.task, ...store.fresh().items.filter((it) => [it.text, ...(it.messages || []).map((m) => m.text || '')].some((t) => files.ids(t).includes(f.id))).map((it) => it.id)].filter(Boolean));
+      for (const id of tasks) { try { store.log(id, 'hub', `@${f.id} 받아쓰기 완료 (${f.transcript.chars}자)`); } catch {} }
+      tell(`🥒 피클 파일 @${esc(f.id)} ${esc(f.name)} 받아쓰기 완료`);
+    } });
+  // a file Pickle posted to a task shows as its reply "@F3 note"
+  const onUpload = (f) => {
+    if (f.task) { try { const it = store.pickleReply(f.task, `${f.note ? `${f.note}\n` : ''}@${f.id}`); onReply(it); } catch (e) { api.log?.(`[pickle] upload to ${f.task}: ${e.message}`); } } else event();
+  };
   let srv = null, listenError = '', retry = null, sessPoll = null;
   const listen = () => {
-    srv = SHARED = createPickleServer({ store, getKey, publicBase, onReply, auth, sessions, log: (m) => api.log?.(m) });
+    srv = SHARED = createPickleServer({ store, getKey, publicBase, onReply, auth, sessions, files, onUpload, log: (m) => api.log?.(m) });
     srv.on('error', (e) => { listenError = e.message; api.log?.(`[pickle] listen ${host}:${port}: ${e.message}`); });
     srv.listen(port, host, () => { listenError = ''; });
   };
@@ -612,17 +714,36 @@ module.exports = function picklePlugin(api) {
       if (!p.startsWith(R)) return false;
       const fail = (e) => { send(res, e.code && e.code < 600 ? e.code : 500, { error: e.message }); return true; };
       try {
-        if (p === R && req.method === 'GET') { send(res, 200, { items: store.fresh().items.slice().reverse(), statuses: STATUSES, ...info(), sessions: { mode: sessMode(), cwd: sessCwd(), shareAll: !!(override().shareAll ?? C.shareAll), ...sessions.data() } }); return true; }
+        if (p === R && req.method === 'GET') { send(res, 200, { items: store.fresh().items.slice().reverse(), statuses: STATUSES, files: files.list().slice(-300).map((f) => files.pub(f)), ...info(), sessions: { mode: sessMode(), cwd: sessCwd(), shareAll: !!(override().shareAll ?? C.shareAll), ...sessions.data() } }); return true; }
         const m = /^\/show\/(P\d+)$/i.exec(p.slice(R.length));
-        if (m && req.method === 'GET') { send(res, 200, { item: store.need(m[1]) }); return true; }
+        if (m && req.method === 'GET') { const item = store.need(m[1]); send(res, 200, { item, files: files.mentioned([item.text, ...(item.messages || []).map((x) => x.text || '')]).map((f) => ({ ...files.pub(f), path: f.path, ...(f.transcript?.status === 'done' ? { transcriptPath: f.transcript.path } : {}) })) }); return true; }
+        const fm = /^\/f\/(F\d+)(\/transcript)?$/i.exec(p.slice(R.length));
+        if (fm && req.method === 'GET') { files.send(res, fm[1], { transcriptOnly: !!fm[2] }); return true; }
+        if (p === `${R}/files` && req.method === 'GET') { send(res, 200, { files: files.list().slice().reverse().slice(0, 300).map((f) => ({ ...files.pub(f), path: f.path, ...(f.transcript?.status === 'done' ? { transcriptPath: f.transcript.path } : {}) })), stt: sttCfg() }); return true; }
         if (req.method !== 'POST') { send(res, 405, { error: 'use POST' }); return true; }
+        // the user uploads (raw bytes, ?name=&task=&note=): the file is mentioned in the task as the user's message
+        if (p === `${R}/upload`) {
+          const f = await files.save(req, { name: url.searchParams.get('name') || 'file', by: 'me', note: url.searchParams.get('note') || '' });
+          const task = url.searchParams.get('task');
+          if (task) store.say(task, `${f.note ? `${f.note}\n` : ''}@${f.id}`, url.searchParams.get('by') || 'hub');
+          event(); send(res, 200, { ok: true, ...files.pub(f), path: f.path }); return true;
+        }
         const b = await body(req);
         if (p === `${R}/add`) { send(res, 200, { ok: true, item: store.add({ text: b.text, title: b.title, by: b.by }) }); return true; }
         if (p === `${R}/say`) { send(res, 200, { ok: true, item: store.say(b.id, b.text, b.by) }); return true; }
+        // a file on this PC (ccd pickle attach <path>)
+        if (p === `${R}/attach`) {
+          const src = String(b.path || '');
+          if (!path.isAbsolute(src) || !fs.existsSync(src)) throw Object.assign(new Error('path must be an existing file (absolute path)'), { code: 400 });
+          const f = files.copyIn(src, { name: b.name, by: 'me', note: b.note });
+          if (b.task) store.say(b.task, `${f.note ? `${f.note}\n` : ''}@${f.id}`, b.by || 'hub');
+          event(); send(res, 200, { ok: true, ...files.pub(f), path: f.path }); return true;
+        }
         if (p === `${R}/watch`) { send(res, 200, { ok: true, item: store.watch(b.id, b.term, b.on !== false) }); return true; }
         if (p === `${R}/config`) {
           const o = override();
           if (b.publicUrl !== undefined) o.publicUrl = cleanUrl(b.publicUrl);
+          for (const k of ['stt', 'python', 'sttLang']) if (b[k] !== undefined) { if (b[k] === '' || b[k] === null) delete o[k]; else o[k] = String(b[k]); }
           if (b.port !== undefined) {
             const n = Number(b.port);
             if (!Number.isInteger(n) || n < 1024 || n > 65535) throw Object.assign(new Error('port must be 1024-65535'), { code: 400 });

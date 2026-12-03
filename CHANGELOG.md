@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- Files go both ways, like uploads in a session chat. Each file gets an id such as `F3`; write `@F3` in a message to point at it.
+  - You: the 📎 button in 🥒 피클 and in the floating chat, paste or drop, or `ccd pickle attach <file> [--to P3]`. The text box gets `@F3` and you write the rest.
+  - Pickle: `POST /upload` (raw bytes with `?name=`, JSON base64 or the upload form on each task page) or MCP `upload_file`. With a task, the file is posted to it as Pickle's reply.
+  - Pickle finds your files in the task JSON (`files`, with URLs), on `/files` and through MCP `list_files` / `get_file`.
+- Images show inline in the hub thread.
+- Call recordings (m4a, mp3, wav, amr …) are transcribed on your PC in the background: faster-whisper large-v3 through the GPU queue, or your own command (`PICKLE_STT`). The thread gets a player and a 📝 transcript link; Pickle reads `/f/F3/transcript`.
+- `@F3` in what Pickle types into a hub session becomes the file's path on this PC (and its transcript's), so the session can open it. `ccd pickle show` lists the paths of the files a task mentions; `ccd pickle files` lists them all.
+- Downloads are served with `nosniff`, a sandbox CSP, and as attachments unless they are images, audio, PDF or plain text. Up to 50 MB per file.
+- Pickle's guide explains how to upload and mention files.
+- New settings: `PICKLE_STT` (auto, off or a command), `PICKLE_PYTHON`, `PICKLE_STT_LANG`.
+
 ## 1.1.2
 
 - New setting `PICKLE_PUBLIC_MODE` sets the port of the public address: auto (default), 443 or any.

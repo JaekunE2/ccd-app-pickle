@@ -26,7 +26,11 @@ try { pkSeen = JSON.parse(localStorage.getItem('pickle.seen') || '{}'); } catch 
     + '#pickleChat .pk-av{width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:color-mix(in srgb,#1a7f37 18%,var(--panel));font-size:15px}'
     + '#pickleChat .pk-sys{text-align:center;font-size:11.5px;color:var(--muted);margin:2px auto;max-width:880px;white-space:pre-wrap}'
     + '#pickleChat .pk-act .msg-bubble{padding:9px 13px;font-size:12.5px;background:var(--panel2);white-space:pre-wrap}'
-    + '#pickleChat .chat>*{width:100%;max-width:880px;margin-inline:auto}';
+    + '#pickleChat .chat>*{width:100%;max-width:880px;margin-inline:auto}'
+    + '.pk-img{display:block;max-width:min(360px,100%);max-height:300px;border-radius:8px;margin:4px 0;border:1px solid var(--line)}'
+    + '.pk-file{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:2px 8px;margin:2px 0;text-decoration:none;font-size:12.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.pk-audio{display:inline-flex;flex-direction:column;gap:3px;margin:3px 0}.pk-audio audio{height:34px;max-width:300px}'
+    + '.pk-attach{background:none;border:0;cursor:pointer;font-size:17px;padding:0 6px;opacity:.75}.pk-attach:hover{opacity:1}';
   document.head.appendChild(st);
 })();
 const PK_GUIDE_FAST = '아래 주소는 관제에 적어 둔 내 작업 요청함이야. 스크립트로 5분마다 /tasks (JSON) 를 확인해서 처리할 작업이 있을 때만 맡아서 해 줘. 시작하면 doing, 끝나면 결과와 출처를 적고 done, 내 확인이 필요하면 blocked 로 답장해 줘. 나한테 물어볼 게 생기면 "먼저 말 걸기"로 새 대화를 시작해도 돼. 결제·송금·계정 삭제처럼 되돌리기 어려운 일은 하지 말고 blocked 로 물어봐.';
@@ -38,7 +42,48 @@ function pkMarkSeen(x) {
   try { localStorage.setItem('pickle.seen', JSON.stringify(pkSeen)); } catch {}
 }
 const pkUnread = (x) => (pkSeen[x.id] === undefined && x.origin === 'pickle') || (x.messages || []).slice(pkSeen[x.id] ?? 0).some((m) => m.from === 'pickle');
-const pkMd = (t) => (typeof md === 'function' ? md(t) : `<div style="white-space:pre-wrap">${esc(t)}</div>`);
+// files (@F3): images inline, recordings with a player and their transcript, other files as a download chip
+let PK_FILES = {};
+const pkFileUrl = (id, tr) => `/api/plugins/pickle/f/${id}${tr ? '/transcript' : ''}?t=${encodeURIComponent(typeof TOKEN === 'string' ? TOKEN : '')}`;
+const PK_TR = { queued: '받아쓰기 대기', running: '받아쓰는 중', failed: '받아쓰기 실패' };
+function pkLinkFiles(html) {
+  return String(html).replace(/@F(\d+)\b/g, (m, n) => {
+    const f = PK_FILES[`F${n}`]; if (!f) return m;
+    const u = esc(pkFileUrl(f.id));
+    const kb = f.size > 1048576 ? `${(f.size / 1048576).toFixed(1)} MB` : `${Math.ceil(f.size / 1024)} KB`;
+    const chip = `<a class="pk-file" href="${u}" target="_blank" rel="noopener" title="${esc(f.name)}">${f.kind === 'audio' ? '🎙' : f.kind === 'image' ? '🖼' : '📎'} @${esc(f.id)} ${esc(f.name)} <span class="pk-sub">${kb}</span></a>`;
+    if (f.kind === 'image') return `<a href="${u}" target="_blank" rel="noopener"><img class="pk-img" src="${u}" alt="${esc(f.name)}" loading="lazy"></a>${chip}`;
+    if (f.kind === 'audio') {
+      const tr = f.transcript === 'done' ? `<a href="${esc(pkFileUrl(f.id, true))}" target="_blank" rel="noopener">📝 받아쓰기</a>` : f.transcript ? `<span class="pk-sub" title="${esc(f.transcript_error || '')}">${esc(PK_TR[f.transcript] || f.transcript)}</span>` : '';
+      return `<span class="pk-audio"><audio controls preload="none" src="${u}"></audio>${chip} ${tr}</span>`;
+    }
+    return chip;
+  });
+}
+const pkMd = (t) => pkLinkFiles(typeof md === 'function' ? md(t) : `<div style="white-space:pre-wrap">${esc(t)}</div>`);
+// upload one file (raw bytes, like session uploads) and return its @F id
+async function pkUpload(file) {
+  const name = file.name || `paste-${Date.now()}.${(file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg')}`;
+  const r = await fetch(`/api/plugins/pickle/upload?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'x-token': TOKEN }, body: file });
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+  PK_FILES[j.id] = j;
+  return j;
+}
+// the 📎 button, paste and drop on a composer: upload, then put "@F3 " into the text
+function pkAttach(ta, btn) {
+  const add = async (list) => {
+    for (const f of list) {
+      if (f.size > 50 * 1024 * 1024) { toast(`${f.name}: 50 MB 넘는 파일은 올릴 수 없습니다`, 4000); continue; }
+      try { toast(`${f.name || '붙여넣은 이미지'} 올리는 중…`, 2000); const j = await pkUpload(f); ta.value = `${ta.value.replace(/\s*$/, '')}${ta.value.trim() ? ' ' : ''}@${j.id} `; ta.dispatchEvent(new Event('input')); ta.focus(); }
+      catch (e) { toast(`올리지 못했습니다: ${e.message}`, 5000); }
+    }
+  };
+  if (btn) btn.onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => add([...i.files]); i.click(); };
+  ta.addEventListener('paste', (e) => { const fs_ = [...(e.clipboardData?.files || [])]; if (fs_.length) { e.preventDefault(); add(fs_); } });
+  ta.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+  ta.addEventListener('drop', (e) => { const fs_ = [...(e.dataTransfer?.files || [])]; if (fs_.length) { e.preventDefault(); add(fs_); } });
+}
 
 async function viewPickle(keepScroll = false) {
   const gen = viewGen;
@@ -47,6 +92,7 @@ async function viewPickle(keepScroll = false) {
   if (gen !== viewGen) return;
   const v = $('#view');
   if (r.error) { v.innerHTML = `<div class="err" style="padding:16px">${esc(r.error)}</div>`; return; }
+  PK_FILES = Object.fromEntries((r.files || []).map((f) => [f.id, f]));
   const when = (s) => (s ? new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
   const day = (s) => (s ? new Date(s).toLocaleString() : '-');
   const items = r.items.filter((x) => pkFilter === 'all' || (pkFilter === 'done' ? ['done', 'dropped'].includes(x.status) : !['done', 'dropped'].includes(x.status)));
@@ -79,14 +125,14 @@ async function viewPickle(keepScroll = false) {
       <span class="pk-sub">${esc(x.id)} · ${esc(PK_STATUS[x.status] || x.status)} · ${esc(day(x.updatedAt))}</span></div>`).join('');
 
   // ----- right: the thread, drawn like a session chat -----
-  const meMsg = (text, at, extra = '') => `<div class="msg user"><div class="msg-bubble"><div class="msg-body">${esc(text)}</div></div><div class="msg-meta">${extra}<span>${esc(when(at))}</span></div></div>`;
+  const meMsg = (text, at, extra = '') => `<div class="msg user"><div class="msg-bubble"><div class="msg-body">${pkLinkFiles(esc(text))}</div></div><div class="msg-meta">${extra}<span>${esc(when(at))}</span></div></div>`;
   const pkMsg = (text, at, status) => `<div class="msg assistant"><div class="msg-av"><span class="pk-av">🥒</span></div><div class="msg-col"><div class="msg-hd"><span class="w-role">피클</span><span class="w-ts">${esc(when(at))}</span>${status ? `<span class="badge">${esc(PK_STATUS[status] || status)}</span>` : ''}</div><div class="msg-bubble">${pkMd(text)}</div></div></div>`;
-  const actMsg = (text, at) => `<div class="msg assistant pk-act"><div class="msg-av"><span class="pk-av">🥒</span></div><div class="msg-col"><div class="msg-hd"><span class="w-role">피클 → 세션</span><span class="w-ts">${esc(when(at))}</span></div><div class="msg-bubble">${esc(text)}</div></div></div>`;
+  const actMsg = (text, at) => `<div class="msg assistant pk-act"><div class="msg-av"><span class="pk-av">🥒</span></div><div class="msg-col"><div class="msg-hd"><span class="w-role">피클 → 세션</span><span class="w-ts">${esc(when(at))}</span></div><div class="msg-bubble">${pkLinkFiles(esc(text))}</div></div></div>`;
   let lastDay = '';
   const dayLine = (at) => { const d = at ? new Date(at).toLocaleDateString() : ''; if (!d || d === lastDay) return ''; lastDay = d; return `<div class="chat-day">${esc(d)}</div>`; };
   const bubble = (m) => {
     const dl = dayLine(m.at);
-    if (m.from === 'hub') return `${dl}<div class="pk-sys">${esc(m.text || '')} · ${esc(when(m.at))}</div>`;
+    if (m.from === 'hub') return `${dl}<div class="pk-sys">${pkLinkFiles(esc(m.text || ''))} · ${esc(when(m.at))}</div>`;
     if (!m.text) return m.status ? `${dl}<div class="pk-sys">${esc(m.from === 'pickle' ? '피클' : '나')} → ${esc(PK_STATUS[m.status] || m.status)} · ${esc(when(m.at))}</div>` : '';
     if (m.from === 'pickle-act') return dl + actMsg(m.text, m.at);
     return dl + (m.from === 'pickle' ? pkMsg(m.text, m.at, m.status) : meMsg(m.text, m.at));
@@ -113,7 +159,7 @@ async function viewPickle(keepScroll = false) {
       <div class="chat-scroll"><div class="chat">${thread}</div></div>
       <div class="chat-reply-bar">
         ${cur ? '' : '<div style="max-width:880px;margin:0 auto 6px"><input id="pkTitle" placeholder="제목 (비우면 첫 줄)" style="width:100%"></div>'}
-        <div class="chat-reply-in"><textarea id="pkText" rows="1" placeholder="${cur ? (cur.status === 'dropped' ? '취소된 대화입니다. 다시 열기 후 보낼 수 있습니다' : '피클에게 메시지 (Enter 보내기 · Shift+Enter 줄바꿈)') : '무엇을 해 주면 되는지, 기준(기간·가격·지역), 결과를 어떤 형태로 받을지'}"></textarea>
+        <div class="chat-reply-in"><button type="button" class="pk-attach" id="pkAttach" title="파일 올리기 (이미지·녹음·문서, 붙여넣기·끌어놓기도 됩니다) → @F번호 로 들어갑니다">📎</button><textarea id="pkText" rows="1" placeholder="${cur ? (cur.status === 'dropped' ? '취소된 대화입니다. 다시 열기 후 보낼 수 있습니다' : '피클에게 메시지 (Enter 보내기 · Shift+Enter 줄바꿈 · 📎/붙여넣기로 파일)') : '무엇을 해 주면 되는지, 기준(기간·가격·지역), 결과를 어떤 형태로 받을지'}"></textarea>
         <button type="button" class="primary chat-send-btn" id="pkSend" title="보내기 (Enter)">${window.ICO?.send || '✈'}</button></div>
       </div>
     </div></div>`;
@@ -122,6 +168,7 @@ async function viewPickle(keepScroll = false) {
   ta.value = draft;
   const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(220, ta.scrollHeight)}px`; };
   ta.oninput = grow; grow();
+  pkAttach(ta, $('#pkAttach'));
   const sc = $('#pickleChat .chat-scroll');
   if (!keepScroll || atBottom) sc.scrollTop = sc.scrollHeight;
   else if (prevScroll) sc.scrollTop = prevScroll.scrollTop;
@@ -348,17 +395,18 @@ HubPlugins.register({
     const b = (m) => {
       if (m.from === 'hub' || !m.text) return `<div class="pkf-sys">${esc(m.text || (m.status ? `→ ${PK_STATUS[m.status] || m.status}` : ''))} · ${esc(tm(m.at))}</div>`;
       const me = m.from === 'me';
-      return `<div class="pkf-b ${me ? 'pkf-me' : 'pkf-pk'}"><small>${me ? '나' : m.from === 'pickle-act' ? '피클 → 세션' : '피클'} · ${esc(tm(m.at))}</small>${esc(m.text)}</div>`;
+      return `<div class="pkf-b ${me ? 'pkf-me' : 'pkf-pk'}"><small>${me ? '나' : m.from === 'pickle-act' ? '피클 → 세션' : '피클'} · ${esc(tm(m.at))}</small>${pkLinkFiles(esc(m.text))}</div>`;
     };
     const askHtml = asks().map((q) => `<div class="pkf-ask">🖥 <b>${esc(q.id)}</b> 피클이 세션을 열려고 합니다: ${esc(q.title)}<div style="display:flex;gap:6px;margin-top:5px"><button class="btn-sm primary" data-ok="${esc(q.id)}">허용</button><button class="btn-sm" data-no="${esc(q.id)}">거절</button></div></div>`).join('');
     panel.innerHTML = `<div class="pkf-hd"><b>🥒</b><select class="btn-sm" data-sel><option value="">＋ 새 대화</option>${items.map((x) => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${unreadOf(x) && x.id !== sel ? '● ' : ''}${esc(x.id)} ${esc(x.title.slice(0, 40))}</option>`).join('')}</select>
       <button class="btn-sm ghost" data-big title="크게 보기">⤢</button><button class="btn-sm ghost" data-close title="닫기">✕</button></div>
-      <div class="pkf-log">${askHtml}${cur ? `<div class="pkf-b ${cur.origin === 'pickle' ? 'pkf-pk' : 'pkf-me'}"><small>${cur.origin === 'pickle' ? '피클' : '나'} · ${esc(tm(cur.createdAt))}</small>${esc(cur.text)}</div>${(cur.messages || []).map(b).join('')}`
+      <div class="pkf-log">${askHtml}${cur ? `<div class="pkf-b ${cur.origin === 'pickle' ? 'pkf-pk' : 'pkf-me'}"><small>${cur.origin === 'pickle' ? '피클' : '나'} · ${esc(tm(cur.createdAt))}</small>${pkLinkFiles(esc(cur.text))}</div>${(cur.messages || []).map(b).join('')}`
         : '<div class="pkf-sys">피클에게 맡길 웹 일을 적으세요. 피클이 다음 확인 때 가져가 답합니다.</div>'}</div>
-      <div class="pkf-in"><textarea rows="1" placeholder="${cur ? '피클에게 메시지 (Enter)' : '새로 맡길 일 (Enter)'}"></textarea><button class="primary btn-sm" data-send>${window.ICO?.send || '보내기'}</button></div>`;
+      <div class="pkf-in"><button type="button" class="pk-attach" data-attach title="파일 올리기 (붙여넣기도 됩니다)">📎</button><textarea rows="1" placeholder="${cur ? '피클에게 메시지 (Enter)' : '새로 맡길 일 (Enter)'}"></textarea><button class="primary btn-sm" data-send>${window.ICO?.send || '보내기'}</button></div>`;
     const lg = panel.querySelector('.pkf-log');
     lg.scrollTop = keep ?? lg.scrollHeight;
     const ta = panel.querySelector('textarea'); ta.value = draft;
+    pkAttach(ta, panel.querySelector('[data-attach]'));
     const post = (p, body) => api(p, { method: 'POST', body }).catch((e) => ({ error: e.message }));
     const send = async () => {
       const text = ta.value.trim(); if (!text) return;
@@ -386,6 +434,7 @@ HubPlugins.register({
     const r = await api('/api/plugins/pickle').catch(() => null);
     if (!r || r.error) { box.style.display = 'none'; return; }
     data = r;
+    for (const f of r.files || []) PK_FILES[f.id] = f;
     // alerts: Pickle wrote something new since the last look (not on the first load)
     const now = new Map(r.items.map((x) => [x.id, msgsOf(x)]));
     const pend = asks().map((q) => q.id);

@@ -16,7 +16,7 @@ const clean = (s, n) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000
 const httpErr = (code, msg) => Object.assign(new Error(msg), { code });
 const now = () => new Date().toISOString();
 
-function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, getMode, getCwd, getShareAll = () => false, onChange = () => {} }) {
+function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, getMode, getCwd, getShareAll = () => false, onChange = () => {}, expand = (s) => s }) {
   const FILE = path.join(dir, 'sessions.json');
   const load = () => { try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); return { seq: j.seq || 0, reqs: j.reqs || [], grants: j.grants || [] }; } catch { return { seq: 0, reqs: [], grants: [] }; } };
   const save = (d) => { fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(d, null, 1)); fs.renameSync(`${FILE}.tmp`, FILE); onChange(); };
@@ -64,7 +64,7 @@ function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, g
     save(d2);
     note(r2.task, `${term} 을 열었습니다 (${cwd})`);
     if (/READY-BLOCKED/.test(n.out)) { note(r2.task, `${term} 에 확인 창이 떠 있어 첫 프롬프트를 보내지 않았습니다. 관제에서 확인해 주세요`); return; }
-    const s = await ccd(['send', term, `[Pickle · 사용자 승인 ${r2.id}] ${r2.prompt}`]);
+    const s = await ccd(['send', term, `[Pickle · 사용자 승인 ${r2.id}] ${expand(r2.prompt)}`]);
     if (s.code !== 0) note(r2.task, `${term} 에 첫 프롬프트를 보내지 못했습니다: ${s.out.split('\n').pop()}`);
   }
 
@@ -163,7 +163,7 @@ function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, g
       const info = (await terms()).find((x) => `t:${x.id}` === t);
       if (!info || info.exited !== null) throw httpErr(410, `${t} has ended`);
       if (info.needsInput) throw httpErr(409, `${t} is showing a question to the user; wait until the user answers it`);
-      const r = await ccd(['send', t, `[Pickle] ${body}`]);
+      const r = await ccd(['send', t, `[Pickle] ${expand(body)}`]);
       if (r.code !== 0) throw httpErr(502, `could not type into ${t}: ${r.out.split('\n').pop()}`);
       termsCache.at = 0;
       note(g.task, `→ ${t}: ${body}`, 'pickle');

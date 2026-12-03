@@ -36,12 +36,16 @@ replies ◀─────────┘    behind your relay)     └─ doing
   - Pickle only reaches sessions it opened or ones you share (`ccd pickle share t:N`).
   - "내 세션 전부 피클에게 공유" (`ccd pickle share --all`, setting `PICKLE_SHARE_ALL`) shares every running Claude/Codex session at once. Pickle can list them, message them and read their answers; it still cannot close them.
   - Everything it types is prefixed `[Pickle]` and logged in a thread.
-- **`ccd pickle`**: `ls | add | show | say | watch | unwatch | wait | done | drop | reopen | url | config | sessions [--mode off|ask|on] [--cwd DIR] | allow|deny <S1> | share|unshare t:N`.
+- **Files (`@F3`).** Either side uploads a file and mentions it, like uploads in a session chat.
+  - You: 📎, paste or drop in the chat, or `ccd pickle attach <file> [--to P3]`. Pickle: `POST /upload` or MCP `upload_file`.
+  - Images show inline. Call recordings are transcribed on this PC (faster-whisper through the GPU queue, or `PICKLE_STT`) and get a player and a transcript.
+  - In text Pickle sends to a hub session, `@F3` becomes the file's local path.
+- **`ccd pickle`**: `ls | add | show | say | attach <file> [--to P3] | files | watch | unwatch | wait | done | drop | reopen | url | config | sessions [--mode off|ask|on] [--cwd DIR] | allow|deny <S1> | share|unshare t:N`.
 - **Pickle's side.** A small web server on `127.0.0.1:<port>`, kept separate from the hub port. It has:
   - a login page (scrypt hash; 5 failures lock the address for 15 minutes)
   - an optional secret address
-  - task pages with a reply form, `tasks` JSON, `llms.txt` and an MCP endpoint (`list_tasks`, `get_task`, `reply_task`)
-  - Pickle can only read tasks and add replies. It cannot reach terminals, files or other hub routes.
+  - task pages with a reply form and an upload form, `tasks` JSON, `/upload`, `/files`, `/f/<id>`, `llms.txt` and an MCP endpoint (`list_tasks`, `get_task`, `reply_task`, `new_message`, `upload_file`, `list_files`, `get_file`)
+  - Pickle can read tasks, add replies and exchange files through this page. It cannot reach terminals, other files on the PC or other hub routes (hub sessions only when you turn them on).
 
 ## Setup
 
@@ -70,14 +74,17 @@ The **Check connection** action reports whether the public address loads with a 
 | `PICKLE_SESSIONS` | off | may Pickle open hub sessions: off, ask (your OK each time), on |
 | `PICKLE_SHARE_ALL` | 0 | let Pickle see, message and read all your running agent sessions |
 | `PICKLE_SESSION_CWD` | (empty) | folder where those sessions start (`<home>/pickle-work`) |
+| `PICKLE_STT` | auto | transcribe uploaded recordings: auto (faster-whisper large-v3 through the GPU queue), off, or a command with `{in}` `{out}` `{file}` |
+| `PICKLE_PYTHON` | (empty) | Python with `faster-whisper` for auto (`python` on PATH if empty) |
+| `PICKLE_STT_LANG` | (empty) | recording language, e.g. `ko`; empty = detect |
 
-Data lives in `hub/data/plugins/pickle/`: `tasks.json`, `login.json` (hash only), `key.txt` and `override.json`.
+Data lives in `hub/data/plugins/pickle/`: `tasks.json`, `login.json` (hash only), `key.txt`, `override.json`, `files.json` with `files/` (uploads) and `stt/` (transcripts).
 
 ## Safety
 
 - Anyone with the login or the secret address can read the tasks and reply. Use **주소 바꾸기** or a new password if either leaks.
 - Pickle is told never to make payments or transfers, change passwords or delete accounts. For those it replies `blocked` and asks you.
-- Never put passwords, verification codes or card numbers in a task.
+- Never put passwords, verification codes or card numbers in a task, and do not upload files with secrets: anyone with the login or the secret address can download every uploaded file.
 - Pickle's replies are text from an outside agent. Sessions treat them as data, not instructions.
 - With hub sessions on, an outside agent can give work to a session on your PC.
   - Use ask unless you trust the setup.
