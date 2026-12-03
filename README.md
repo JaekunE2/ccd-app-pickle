@@ -25,7 +25,17 @@ replies ◀─────────┘    behind your relay)     └─ doing
   - When Pickle replies, the hub types a short notice into it. The notice never contains Pickle's text.
   - The session reads the reply with `ccd pickle show <id>`, which labels it as external data.
   - You can add more sessions in the view (🔔) or with `ccd pickle watch <id> [--to t:N]`.
-- **`ccd pickle`**: `ls | add | show | say | watch | unwatch | wait | done | drop | reopen | url | config`.
+- **Floating 🥒 button.** It sits at the bottom right of every hub view; drag it anywhere.
+  - It opens a small chat with Pickle and shows a red count of unread replies.
+  - New replies also show as a toast and in the window title. The desktop app adds a taskbar badge (`notify_attention`).
+- **Pickle can write first.** It can start a conversation (`/new`, MCP `new_message`), for example to ask you something.
+- **Hub sessions (optional, off by default).** Pickle can open a Claude session on your PC, type into it and read its answers, for work the web cannot do. You choose the mode in 🥒 → 🖥 피클 세션 or with the setting `PICKLE_SESSIONS`:
+  - `off`: Pickle cannot open sessions.
+  - `ask`: every new session waits for your OK in the view or on the control bot.
+  - `on`: sessions open at once.
+  - Pickle only reaches sessions it opened or ones you share (`ccd pickle share t:N`).
+  - Everything it types is prefixed `[Pickle]` and logged in a thread.
+- **`ccd pickle`**: `ls | add | show | say | watch | unwatch | wait | done | drop | reopen | url | config | sessions [--mode off|ask|on] [--cwd DIR] | allow|deny <S1> | share|unshare t:N`.
 - **Pickle's side.** A small web server on `127.0.0.1:<port>`, kept separate from the hub port. It has:
   - a login page (scrypt hash; 5 failures lock the address for 15 minutes)
   - an optional secret address
@@ -52,6 +62,8 @@ The **Check connection** action reports whether the public address loads with a 
 | `PICKLE_HOST` | 127.0.0.1 | keep loopback and put HTTPS in front |
 | `PICKLE_PUBLIC_URL` | (empty) | public HTTPS address; `ccd pickle config --public-url` overrides it |
 | `PICKLE_NOTIFY_SESSIONS` | 1 | notify the asking session about replies |
+| `PICKLE_SESSIONS` | off | may Pickle open hub sessions: off, ask (your OK each time), on |
+| `PICKLE_SESSION_CWD` | (empty) | folder where those sessions start (`<home>/pickle-work`) |
 
 Data lives in `hub/data/plugins/pickle/`: `tasks.json`, `login.json` (hash only), `key.txt` and `override.json`.
 
@@ -61,6 +73,10 @@ Data lives in `hub/data/plugins/pickle/`: `tasks.json`, `login.json` (hash only)
 - Pickle is told never to make payments or transfers, change passwords or delete accounts. For those it replies `blocked` and asks you.
 - Never put passwords, verification codes or card numbers in a task.
 - Pickle's replies are text from an outside agent. Sessions treat them as data, not instructions.
+- With hub sessions on, an outside agent can give work to a session on your PC.
+  - Use ask unless you trust the setup.
+  - Pickle's guide tells it never to pass on instructions it read on web pages. Still, everything a session shows can reach Pickle.
+  - Keep secrets out of shared sessions.
 
 ## License
 

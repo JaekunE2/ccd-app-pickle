@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.0
+
+- The 🥒 피클 view looks like a session chat. Your messages are on the right and Pickle's on the left with its avatar. The view has day lines and the same input box.
+- A floating 🥒 button on every hub view opens a small chat with Pickle. Drag it anywhere. A red count shows unread replies and session requests.
+- When Pickle writes, the hub alerts you in three ways:
+  - a toast;
+  - the window title;
+  - a taskbar badge in the desktop app. This needs a desktop build with `notify_attention`.
+- Pickle can start a conversation itself (`/new`, MCP `new_message`), for example to ask you something.
+- Pickle may also open hub sessions and work in them. This is optional: the setting PICKLE_SESSIONS (or 🥒 → 🖥 피클 세션) is off, ask or on.
+  - With ask, each session waits for your OK in the hub or on the control bot.
+  - Pickle only reaches sessions it opened or you shared.
+  - Everything it types is prefixed [Pickle] and logged in a thread.
+  - New sessions use the Claude account with the most headroom.
+- Fix: replying through an HTTPS relay was blocked with "Cross-site request blocked".
+  - The pages sent `Referrer-Policy: no-referrer`, so browsers posted forms with `Origin: null`.
+  - The login form behind a relay was refused for the same reason.
+
 ## 1.0.2
 
 - Reply notices also reach the session that restarted the hub. Before, ccd send saw that session as itself and refused.
