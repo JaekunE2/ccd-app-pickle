@@ -404,7 +404,7 @@ module.exports = function picklePlugin(api) {
   // tell the watching terminals: a fixed notice only (Pickle's text stays in the task; the session reads it with show)
   const pending = new Map();   // `${term} ${id}` -> { term, id, tries }
   const ccd = (args, timeout = 30000) => new Promise((ok) => {
-    const c = spawn(process.execPath, [path.join(api.baseDir, 'ccd.js'), ...args], { cwd: api.baseDir, windowsHide: true, env: { ...process.env, ACH_TERM_ID: '', ACH_HUB_PARENT_TERM: '' } });
+    const c = spawn(process.execPath, [path.join(api.baseDir, 'ccd.js'), ...args], { cwd: api.baseDir, windowsHide: true, env: { ...process.env, ACH_TERM_ID: '', ACH_HUB_PARENT_TERM: '', CLAUDE_PID: '' } });   // a hub started from a session must not look like that session
     let out = '';
     const t = setTimeout(() => { try { c.kill(); } catch {} }, timeout);
     c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
@@ -422,6 +422,7 @@ module.exports = function picklePlugin(api) {
         if (!it || !(it.watch || []).includes(p.term)) { pending.delete(k); continue; }
         const r = await ccd(['send', p.term, notice(it)]);
         if (r.code === 0) pending.delete(k);
+        else if (p.tries === 0) api.log?.(`[pickle] notice to ${p.term} not sent yet (will retry): ${r.out.split('\n').pop()}`);
         else if (++p.tries >= 10 || /no (such )?(terminal|session)|not found|unknown/i.test(r.out)) { pending.delete(k); api.log?.(`[pickle] notice to ${p.term} dropped: ${r.out.split('\n').pop()}`); }
       }
     } finally { flushing = false; }

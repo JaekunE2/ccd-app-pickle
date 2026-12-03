@@ -1,7 +1,7 @@
 {
   "id": "pickle",
   "name": "Pickle Link",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A chat with the Pickle phone agent inside the hub. Write web work (search, research, sign-ups, web forms) in the 🥒 피클 view or from a session with `ccd pickle add`; Pickle opens a login-protected HTTPS page on its own schedule, does the work and writes back. Replies show in the thread, on the control bot, and as a notice in the session that asked.",
   "usage": "1. Install and restart the hub: a 🥒 피클 entry appears in the sidebar.\n2. Run the action 'Connect public address' with a session linked: the agent finds or sets up a certificate-clean HTTPS address on this PC for the Pickle listener and records it (ccd pickle config --public-url).\n3. In 🥒 피클 → 피클 연결 make a login account (you type the password), then copy the note into the Pickle app and tell Pickle to check every hour.\n4. Write tasks in the view, or `ccd pickle add \"…\"` in a session: that session gets a notice when Pickle replies (`ccd pickle show <id>`, `ccd pickle wait <id>`).",
   "purpose": "Let a phone agent do web chores on its own schedule while the hub keeps the conversation: no hub port is exposed, Pickle sees only the task list.",
