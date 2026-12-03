@@ -141,6 +141,8 @@ function guideText(base, sessMode = 'off') {
     '사용자가 관제(Hub)에 적어 둔 웹 작업 목록입니다. 검색·조사·회원가입·웹 양식 작성 같은 일을 맡아 처리하고, 진행 상황과 결과를 아래 방법으로 남겨 주세요.',
     'This is the user\'s task list for you (Pickle). Do the web work each task asks for and write back progress and results.',
     '',
+    ...(standardPort(base) ? [`스크립트로 5분마다 ${base}/tasks (JSON) 를 확인하고, 처리할 게 있을 때만 맡아 주세요. 인증: 로그인 쿠키, HTTP Basic, 또는 비밀 주소. / Poll ${base}/tasks with a script every 5 minutes; act only when there is something to do.`, '']
+      : ['이 주소는 기본 포트(443)가 아니라 스크립트로는 열리지 않을 수 있습니다. 브라우저로 30~60분마다 확인해 주세요. / This address is not on port 443: check it in a browser every 30–60 minutes.', '']),
     '## 확인 방법 / How to check',
     `- 처리할 작업 목록 (HTML): ${base}/`,
     `- 처리할 작업 목록 (JSON): ${base}/tasks`,
@@ -508,9 +510,12 @@ function configFromSettings(s) {
   if (!s || !Object.keys(s).some((k) => k.startsWith('PICKLE_'))) return null;
   const off = (v) => /^(0|false|no|off)$/i.test(String(v ?? '').trim());
   return { port: Number(s.PICKLE_PORT) || undefined, host: s.PICKLE_HOST || undefined, publicUrl: s.PICKLE_PUBLIC_URL || '',
-    notifySessions: !off(s.PICKLE_NOTIFY_SESSIONS), sessions: s.PICKLE_SESSIONS || undefined, shareAll: /^(1|true|yes|on)$/i.test(String(s.PICKLE_SHARE_ALL || '')), sessionCwd: s.PICKLE_SESSION_CWD || undefined };
+    notifySessions: !off(s.PICKLE_NOTIFY_SESSIONS), publicMode: s.PICKLE_PUBLIC_MODE || undefined, sessions: s.PICKLE_SESSIONS || undefined, shareAll: /^(1|true|yes|on)$/i.test(String(s.PICKLE_SHARE_ALL || '')), sessionCwd: s.PICKLE_SESSION_CWD || undefined };
 }
 const SESSION_MODES = ['off', 'ask', 'on'];
+const PUBLIC_MODES = ['auto', '443', 'any'];
+// Pickle's own scripts can reach only the standard HTTPS port; other ports work in its browser (checked every 30–60 min)
+const standardPort = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && (!x.port || x.port === '443'); } catch { return false; } };
 const cleanUrl = (u) => {
   const v = String(u || '').trim().replace(/\/+$/, '');
   if (v && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/i.test(v)) throw Object.assign(new Error('public URL must look like https://host[:port]'), { code: 400 });
@@ -587,7 +592,8 @@ module.exports = function picklePlugin(api) {
   const auth = createAuth(api.dataDir);
   const R = api.routeBase;
   const info = () => ({ port, host, publicUrl: publicUrl(), address: publicUrl() ? `${publicUrl()}/${getKey()}` : '', local: `http://${host}:${port}/${getKey()}`,
-    loginUrl: `${publicUrl() || `http://${host}:${port}`}/login`, loginUser: auth.user(), listening: !!srv?.listening, listenError, visits: store.visits(), main });
+    loginUrl: `${publicUrl() || `http://${host}:${port}`}/login`, loginUser: auth.user(), listening: !!srv?.listening, listenError, visits: store.visits(), main,
+    publicMode: PUBLIC_MODES.includes(String(C.publicMode)) ? String(C.publicMode) : 'auto', standardPort: standardPort(publicUrl()) });
   return {
     enabled: true,
     start() {

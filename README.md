@@ -46,12 +46,15 @@ replies ◀─────────┘    behind your relay)     └─ doing
 ## Setup
 
 1. Install from the App Store (Apps → 앱 스토어) and restart the hub.
-2. Link a session to the app and run **Connect public address**. The agent then:
+2. Choose `PICKLE_PUBLIC_MODE`.
+   - Pickle's scripts can reach only port 443, so a 443 address lets Pickle check every 5 minutes.
+   - Any other port allows only browser checks every 30–60 minutes.
+3. Link a session to the app and run **Connect public address**. The agent then:
    - finds or sets up an HTTPS route to the listener on this PC: your own relay or reverse proxy, Tailscale Funnel or a Cloudflare Tunnel. It asks before installing anything.
    - records the address with `ccd pickle config --public-url https://…`.
    - Only the Pickle port is forwarded, never the hub.
-3. Make the login account in **🥒 피클 → 피클 연결**. You type the password yourself.
-4. Press **안내문 복사** and send the note to the Pickle app. Then tell Pickle to check every hour.
+4. Make the login account in **🥒 피클 → 피클 연결**. You type the password yourself.
+5. Press **안내문 복사** and send the note to the Pickle app. The note already gives the check interval that fits the address.
 
 The **Check connection** action reports whether the public address loads with a valid certificate and when Pickle last checked.
 
@@ -61,6 +64,7 @@ The **Check connection** action reports whether the public address loads with a 
 |---|---|---|
 | `PICKLE_PORT` | 7792 | listener port (loopback) |
 | `PICKLE_HOST` | 127.0.0.1 | keep loopback and put HTTPS in front |
+| `PICKLE_PUBLIC_MODE` | auto | port of the public address: auto (443 if this PC can), 443 (Pickle polls with a script every 5 min), any (browser check every 30–60 min) |
 | `PICKLE_PUBLIC_URL` | (empty) | public HTTPS address; `ccd pickle config --public-url` overrides it |
 | `PICKLE_NOTIFY_SESSIONS` | 1 | notify the asking session about replies |
 | `PICKLE_SESSIONS` | off | may Pickle open hub sessions: off, ask (your OK each time), on |

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.2
+
+- New setting `PICKLE_PUBLIC_MODE` sets the port of the public address: auto (default), 443 or any.
+  - Pickle's scripts can reach only port 443. On 443, Pickle checks every 5 minutes.
+  - On any other port, Pickle can check only in its browser, every 30–60 minutes.
+- The "Connect public address" action now picks the way that suits each PC for the chosen mode:
+  - Cloudflare Tunnel or Tailscale Funnel (443 out of the box);
+  - an existing relay, with an optional forward from 443;
+  - the PC's own public IP.
+  - It checks that inbound 443 is open and that form posts pass a relay's Origin check. Admin passwords are typed by the user only.
+- The note for Pickle and Pickle's guide page follow the address. A 443 address asks for a script check of `/tasks` every 5 minutes; other addresses ask for a browser check every 30–60 minutes.
+- 🥒 → 피클 연결 shows which of the two applies. It warns when the setting asks for 443 but the address is on another port.
+
 ## 1.1.1
 
 - Share all: one switch, the setting `PICKLE_SHARE_ALL`, or `ccd pickle share --all`, lets Pickle see all your running Claude and Codex sessions.

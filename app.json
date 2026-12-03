@@ -1,7 +1,7 @@
 {
   "id": "pickle",
   "name": "Pickle Link",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "A chat with the Pickle phone agent inside the hub, drawn like a session chat, with a floating 🥒 button on every view. Write web work (search, research, sign-ups, web forms) in the chat or from a session with `ccd pickle add`; Pickle opens a login-protected HTTPS page on its own schedule, does the work and writes back, and can start a conversation itself. Optionally Pickle may open hub sessions (after your OK) and work in them. Replies show in the chat, on the control bot, as a taskbar badge in the desktop app and as a notice in the session that asked.",
   "usage": "1. Install and restart the hub: a 🥒 피클 entry appears in the sidebar.\n2. Run the action 'Connect public address' with a session linked: the agent finds or sets up a certificate-clean HTTPS address on this PC for the Pickle listener and records it (ccd pickle config --public-url).\n3. In 🥒 피클 → 피클 연결 make a login account (you type the password), then copy the note into the Pickle app and tell Pickle to check every hour.\n4. Write tasks in the view, or `ccd pickle add \"…\"` in a session: that session gets a notice when Pickle replies (`ccd pickle show <id>`, `ccd pickle wait <id>`).\n5. Optional: in 🥒 피클 → 🖥 피클 세션 choose 물어보고 열기 (each session Pickle wants needs your OK) or 바로 열기, and send the note to Pickle again. You can also share one of your sessions with Pickle there, or with `ccd pickle share t:N`.",
   "purpose": "Let a phone agent do web chores on its own schedule while the hub keeps the conversation: no hub port is exposed, Pickle sees only the task list.",
@@ -37,6 +37,27 @@
       "type": "text",
       "default": "",
       "description": "e.g. https://pickle.example.org. Can also be set later by the 'Connect public address' action (ccd pickle config --public-url), which wins over this value."
+    },
+    {
+      "key": "PICKLE_PUBLIC_MODE",
+      "label": "Public address: port",
+      "type": "select",
+      "options": [
+        {
+          "value": "auto",
+          "label": "auto: port 443 if this PC can, otherwise any port"
+        },
+        {
+          "value": "443",
+          "label": "443 only (Pickle checks with a script every 5 min)"
+        },
+        {
+          "value": "any",
+          "label": "any HTTPS port (Pickle checks in a browser every 30-60 min)"
+        }
+      ],
+      "default": "auto",
+      "description": "Pickle's own scripts can reach only the standard HTTPS port 443; other ports work only in its browser, at most every 30-60 minutes. The \"Connect public address\" action picks the way to get there that suits this PC."
     },
     {
       "key": "PICKLE_NOTIFY_SESSIONS",
@@ -86,7 +107,7 @@
       "id": "connect-public",
       "label": "Connect public address",
       "kind": "agent",
-      "prompt": "Set up the Pickle Link app (hub plugin 'pickle') on this PC so the Pickle phone agent can reach its task page from the internet over HTTPS with a valid certificate.\n1. Run `ccd pickle config` and `ccd pickle url`: the listener must be up on 127.0.0.1:<port>. If the port is taken, pick a free one with `ccd pickle config --port N`.\n2. Find a public HTTPS route this PC already has: a reverse proxy or relay the user runs (check the hub's other plugins and the user's notes), Tailscale Funnel (`tailscale funnel`), or a Cloudflare Tunnel (`cloudflared`). Prefer what already exists. Ask the user before installing software, creating accounts, or changing the firewall or router.\n3. Forward exactly one thing: the Pickle listener port. Never expose the hub's own port or any other service. A route with its own login in front is fine only if Pickle can pass it; the Pickle page has its own login.\n4. Record the address: `ccd pickle config --public-url https://…`. Then check from outside this PC if you can (another machine or server): `<address>/login` must load without certificate errors and `<address>/` without a login must redirect to /login.\n5. Tell the user what you set up, how it starts after a reboot, and the next steps: make the login account in 🥒 피클 → 피클 연결 (they type the password themselves; never ask for it or write it anywhere), copy the note into the Pickle app and set an hourly check.",
+      "prompt": "Set up the Pickle Link app (hub plugin 'pickle') on this PC so the Pickle phone agent can reach its task page from the internet over HTTPS with a valid certificate.\n0. Read the app setting PICKLE_PUBLIC_MODE (`ccd apps info pickle`): auto (default), 443 or any. Pickle's scripts can reach only port 443 (then it checks every 5 minutes); any other port works only in its browser (every 30-60 minutes). auto = get 443 if this PC can do it without much trouble, otherwise any port; 443 = only a 443 address will do; any = any HTTPS port is fine.\n1. Run `ccd pickle config` and `ccd pickle url`: the listener must be up on 127.0.0.1:<port>. If the port is taken, pick a free one with `ccd pickle config --port N`.\n2. Look at what this PC already has and pick the simplest way that meets the mode, preferring what exists:\n   a) Cloudflare Tunnel (`cloudflared`) or Tailscale Funnel (`tailscale funnel`): both serve on 443 with a valid certificate, no router or firewall change.\n   b) A reverse proxy or relay the user already runs (check the hub's other plugins, homelink/relay configs and the user's notes). If it already listens on 443, add the Pickle route there. If it listens on another port, that is fine for any; for 443 forward the public 443 to it on that machine (e.g. a systemd unit with `iptables -t nat -A PREROUTING -p tcp --dport 443 -j REDIRECT --to-ports <relay port>`), only if nothing else uses 443 there.\n   c) The PC's own public IP with a certificate (e.g. Let's Encrypt with an sslip.io name) and a port forward on the router: needs the user.\n   Check first that inbound 443 is not blocked by the network (try from outside after setting it up); if it is, fall back to any (auto) or tell the user (443).\n3. Ask the user before installing software, creating accounts, or changing the firewall, router or system services. Anything that needs an admin password: the user types it (in a terminal, or through a control-bot input request if the hub has one); never ask for it in chat, never store or print it, use it once.\n4. Forward exactly one thing: the Pickle listener port. Never expose the hub's own port or any other service. A route with its own login in front is fine only if Pickle can pass it; the Pickle page has its own login.\n5. Record the address: `ccd pickle config --public-url https://…` (no port for 443). Then check from outside this PC if you can (another machine or server): `<address>/login` must load without certificate errors, `<address>/` without a login must redirect to /login, and a form POST must not be refused (a relay that checks Origin must accept the page's own origin).\n6. Tell the user what you set up, which port Pickle will use and so how often it can check, how it starts after a reboot, how to undo it, and the next steps: make the login account in 🥒 피클 → 피클 연결 (they type the password themselves; never ask for it or write it anywhere), copy the note (it already says 5-minute script checks for a 443 address) into the Pickle app.",
       "timeoutSec": 3600
     },
     {
