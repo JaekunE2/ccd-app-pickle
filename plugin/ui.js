@@ -71,7 +71,8 @@ async function viewPickle(keepScroll = false) {
         ${q.status === 'pending' ? `<div style="display:flex;gap:6px;margin-top:5px"><button class="btn-sm primary" data-allow="${esc(q.id)}">허용</button><button class="btn-sm" data-deny="${esc(q.id)}">거절</button>${q.task ? `<a href="#" class="pk-sub" data-pk-go="${esc(q.task)}" style="margin-left:auto">대화 보기</a>` : ''}</div>` : `<div class="pk-sub">${esc(PK_REQ[q.status] || q.status)}…</div>`}</div>`).join('')
     + grants.map((g) => { const t = termOf(g.term); return `<div class="pk-item" data-term="${esc(g.term)}"><span class="pk-t">${t ? (t.status === 'busy' ? '⏳ ' : '💬 ') : '⏹ '}${esc(termName(g.term))}</span>
         <span class="pk-sub">${g.by === 'pickle' ? '피클이 연 세션' : '내가 공유한 세션'}${t ? '' : ' · 종료됨'} · <a href="#" data-unshare="${esc(g.term)}">공유 끊기</a></span></div>`; }).join('')
-    + (S.mode !== 'off' ? `<select id="pkShare" class="btn-sm" style="width:100%;margin-top:4px"><option value="">내 세션을 피클에게 공유…</option>${terms.filter((t) => !grants.some((g) => g.term === `t:${t.id}`)).map((t) => `<option value="t:${t.id}">t:${t.id} ${esc((t.title || '').slice(0, 40))}</option>`).join('')}</select>` : '');
+    + (S.mode !== 'off' ? `<label class="pk-sub" style="display:flex;gap:6px;align-items:center;margin:6px 2px" title="열려 있는 내 Claude·Codex 세션 전부를 피클이 보고, 메시지를 보내고, 답을 읽을 수 있습니다"><input type="checkbox" id="pkShareAll"${S.shareAll ? ' checked' : ''}> 내 세션 전부 피클에게 공유</label>` : '')
+    + (S.mode !== 'off' && !S.shareAll ? `<select id="pkShare" class="btn-sm" style="width:100%;margin-top:4px"><option value="">내 세션을 피클에게 공유…</option>${terms.filter((t) => !grants.some((g) => g.term === `t:${t.id}`)).map((t) => `<option value="t:${t.id}">t:${t.id} ${esc((t.title || '').slice(0, 40))}</option>`).join('')}</select>` : '');
   const list = items.map((x) => `<div class="pk-item${x.id === pkSel ? ' sel' : ''}" data-pk="${esc(x.id)}">
       <span class="pk-t">${x.origin === 'pickle' ? '🥒 ' : ''}<b>${esc(x.title)}</b>${pkUnread(x) && x.id !== pkSel ? '<span class="pk-dot"></span>' : ''}</span>
       <span class="pk-sub">${esc(x.id)} · ${esc(PK_STATUS[x.status] || x.status)} · ${esc(day(x.updatedAt))}</span></div>`).join('');
@@ -151,6 +152,13 @@ async function viewPickle(keepScroll = false) {
     if (mode === 'on' && !confirm('"바로 열기"는 피클이 허락 없이 세션을 열고 지시할 수 있게 합니다. 바꿀까요?')) { e.target.value = S.mode; return; }
     const x = await post('/api/plugins/pickle/sessions/mode', { mode });
     toast(x.error || `피클 세션: ${PK_MODE[mode]}${mode !== 'off' ? ' — 안내문을 다시 보내 주세요(피클 연결)' : ''}`, 4000);
+    viewPickle(true);
+  };
+  if ($('#pkShareAll')) $('#pkShareAll').onchange = async (e) => {
+    const on = e.target.checked;
+    if (on && !confirm('열려 있는 내 세션 전부를 피클이 보고, 메시지를 보내고, 답을 읽을 수 있게 합니다. 켤까요?')) { e.target.checked = false; return; }
+    const x = await post('/api/plugins/pickle/sessions/share', { all: on });
+    toast(x.error || (on ? '내 세션 전부를 피클에게 공유했습니다' : '전부 공유를 껐습니다 (따로 공유한 세션만 남습니다)'), 4000);
     viewPickle(true);
   };
   if ($('#pkShare')) $('#pkShare').onchange = async (e) => {

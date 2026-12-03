@@ -34,6 +34,7 @@ replies ◀─────────┘    behind your relay)     └─ doing
   - `ask`: every new session waits for your OK in the view or on the control bot.
   - `on`: sessions open at once.
   - Pickle only reaches sessions it opened or ones you share (`ccd pickle share t:N`).
+  - "내 세션 전부 피클에게 공유" (`ccd pickle share --all`, setting `PICKLE_SHARE_ALL`) shares every running Claude/Codex session at once. Pickle can list them, message them and read their answers; it still cannot close them.
   - Everything it types is prefixed `[Pickle]` and logged in a thread.
 - **`ccd pickle`**: `ls | add | show | say | watch | unwatch | wait | done | drop | reopen | url | config | sessions [--mode off|ask|on] [--cwd DIR] | allow|deny <S1> | share|unshare t:N`.
 - **Pickle's side.** A small web server on `127.0.0.1:<port>`, kept separate from the hub port. It has:
@@ -63,6 +64,7 @@ The **Check connection** action reports whether the public address loads with a 
 | `PICKLE_PUBLIC_URL` | (empty) | public HTTPS address; `ccd pickle config --public-url` overrides it |
 | `PICKLE_NOTIFY_SESSIONS` | 1 | notify the asking session about replies |
 | `PICKLE_SESSIONS` | off | may Pickle open hub sessions: off, ask (your OK each time), on |
+| `PICKLE_SHARE_ALL` | 0 | let Pickle see, message and read all your running agent sessions |
 | `PICKLE_SESSION_CWD` | (empty) | folder where those sessions start (`<home>/pickle-work`) |
 
 Data lives in `hub/data/plugins/pickle/`: `tasks.json`, `login.json` (hash only), `key.txt` and `override.json`.

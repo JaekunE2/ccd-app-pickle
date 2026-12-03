@@ -177,5 +177,11 @@
  "피클에게 메시지 (Enter)": "Message to Pickle (Enter)",
  "새로 맡길 일 (Enter)": "New task (Enter)",
  "을 열고 첫 지시를 보냅니다. 허용할까요?": "; it will open and get its first instruction. Allow it?",
- "세션 요청": "Session request"
+ "세션 요청": "Session request",
+ "- 내가 연 세션과 사용자가 공유한 세션(사용자가 \"전부 공유\"를 켜면 사용자의 모든 세션)이 목록에 보이고 쓸 수 있습니다. 사용자의 세션에는 사용자가 맡긴 일만 보내고, 결과는 관련 작업(task)에도 답장으로 요약해 둡니다.": "- You see and can use sessions you opened and sessions the user shared (all of the user's sessions when they turn on \"share all\"). Send the user's sessions only work the user gave you, and also summarise results as a reply on the related task.",
+ "열려 있는 내 Claude·Codex 세션 전부를 피클이 보고, 메시지를 보내고, 답을 읽을 수 있습니다": "Pickle can see all your running Claude and Codex sessions, send them messages and read their answers",
+ "내 세션 전부 피클에게 공유": "Share all my sessions with Pickle",
+ "열려 있는 내 세션 전부를 피클이 보고, 메시지를 보내고, 답을 읽을 수 있게 합니다. 켤까요?": "Pickle will be able to see all your running sessions, send them messages and read their answers. Turn it on?",
+ "내 세션 전부를 피클에게 공유했습니다": "All your sessions are shared with Pickle",
+ "전부 공유를 껐습니다 (따로 공유한 세션만 남습니다)": "Share all is off (sessions shared one by one stay shared)"
 }

@@ -16,7 +16,7 @@ const clean = (s, n) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000
 const httpErr = (code, msg) => Object.assign(new Error(msg), { code });
 const now = () => new Date().toISOString();
 
-function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, getMode, getCwd, onChange = () => {} }) {
+function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, getMode, getCwd, getShareAll = () => false, onChange = () => {} }) {
   const FILE = path.join(dir, 'sessions.json');
   const load = () => { try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); return { seq: j.seq || 0, reqs: j.reqs || [], grants: j.grants || [] }; } catch { return { seq: 0, reqs: [], grants: [] }; } };
   const save = (d) => { fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(d, null, 1)); fs.renameSync(`${FILE}.tmp`, FILE); onChange(); };
@@ -36,12 +36,15 @@ function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, g
   }
   const stateOf = (t) => (!t || t.exited !== null ? 'exited' : t.needsInput ? 'needs-input' : t.status === 'busy' ? 'working' : 'idle');
   const granted = (term) => load().grants.find((g) => g.term === term);
-  const need = (term) => {
+  const live = (x) => !!x && x.exited === null && !!x.agent;   // a running Claude / Codex / … session (not a plain shell)
+  // a session Pickle may use: one it opened, one the user shared, or (share-all on) any running agent session
+  const need = async (term) => {
     const t = String(term || '').trim().replace(/^(\d+)$/, 't:$1');
     if (!TERM.test(t)) throw httpErr(400, 'session must look like t:12');
     const g = granted(t);
-    if (!g) throw httpErr(403, `${t} is not open to Pickle: open your own session (POST /sessions/new) or ask the user to share one`);
-    return { t, g };
+    if (g) return { t, g };
+    if (getShareAll() && live((await terms()).find((x) => `t:${x.id}` === t))) return { t, g: { term: t, by: 'user-all' } };
+    throw httpErr(403, `${t} is not open to Pickle: open your own session (POST /sessions/new) or ask the user to share one`);
   };
   const note = (taskId, text, from = 'hub') => { try { if (taskId) store.log(taskId, from, text); } catch {} };
 
@@ -89,9 +92,11 @@ function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, g
     data: () => load(),
     async list() {
       const d = load(), ts = await terms();
+      const all = getShareAll() ? ts.filter((x) => live(x) && !d.grants.some((g) => g.term === `t:${x.id}`)).map((x) => ({ term: `t:${x.id}`, title: x.title || '', state: stateOf(x), opened_by: 'user', task: null })) : [];
       return {
         mode: getMode(),
-        sessions: d.grants.map((g) => { const t = ts.find((x) => `t:${x.id}` === g.term); return { term: g.term, title: t?.title || '', state: stateOf(t), opened_by: g.by === 'pickle' ? 'pickle' : 'user', task: g.task || null }; }),
+        share_all: !!getShareAll(),
+        sessions: d.grants.map((g) => { const t = ts.find((x) => `t:${x.id}` === g.term); return { term: g.term, title: t?.title || '', state: stateOf(t), opened_by: g.by === 'pickle' ? 'pickle' : 'user', task: g.task || null }; }).concat(all),
         requests: d.reqs.slice(-20).map((r) => ({ id: r.id, title: r.title, status: r.status, term: r.term || null, task: r.task || null, created: r.createdAt, ...(r.error ? { error: r.error } : {}) })),
       };
     },
@@ -137,7 +142,7 @@ function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, g
       return d.grants;
     },
     async read(term, { screen = false, n = 6 } = {}) {
-      const { t, g } = need(term);
+      const { t, g } = await need(term);
       const ts = await terms(), info = ts.find((x) => `t:${x.id}` === t);
       const out = { term: t, title: info?.title || '', state: stateOf(info) };
       if (info?.sessionId) {
@@ -152,7 +157,7 @@ function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, g
       return out;
     },
     async send(term, text) {
-      const { t, g } = need(term);
+      const { t, g } = await need(term);
       const body = clean(text, MAX_PROMPT);
       if (!body) throw httpErr(400, 'text required');
       const info = (await terms()).find((x) => `t:${x.id}` === t);
@@ -165,13 +170,13 @@ function createSessions({ dir, approvalsDir, ccd, store, tell, log = () => {}, g
       return { ok: true, term: t, state: 'working' };
     },
     async stop(term) {
-      const { t, g } = need(term);
+      const { t, g } = await need(term);
       const r = await ccd(['keys', t, 'esc']);
       note(g.task, `${t} 작업 멈춤 (Esc)`);
       return { ok: r.code === 0, term: t };
     },
     async close(term) {
-      const { t, g } = need(term);
+      const { t, g } = await need(term);
       if (g.by !== 'pickle') throw httpErr(403, `${t} belongs to the user: Pickle can only close sessions it opened`);
       await ccd(['close', t]);
       const d = load(); d.grants = d.grants.filter((x) => x.term !== t); save(d);

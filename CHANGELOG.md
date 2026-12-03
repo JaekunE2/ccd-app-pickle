@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1
+
+- Share all: one switch, the setting `PICKLE_SHARE_ALL`, or `ccd pickle share --all`, lets Pickle see all your running Claude and Codex sessions.
+  - Pickle can list them, send them messages and read their answers.
+  - Plain shells are not included.
+  - Pickle can still close only the sessions it opened.
+
 ## 1.1.0
 
 - The 🥒 피클 view looks like a session chat. Your messages are on the right and Pickle's on the left with its avatar. The view has day lines and the same input box.

@@ -157,7 +157,7 @@ function guideText(base, sessMode = 'off') {
       `- 세션 보기 (HTML/JSON): ${base}/s/<n>   (예: t:12 이면 ${base}/s/12, ?screen=1 이면 화면도)`,
       `- 세션에 입력 (POST): ${base}/s/<n>/send  { "text": "..." }   · 멈춤: /s/<n>/stop   · 닫기(내가 연 세션만): /s/<n>/close`,
       '- 세션이 working 이면 끝날 때까지 기다렸다가(몇 분 간격으로 다시 보기) 답을 읽고 다음 지시를 보냅니다. needs-input 이면 사용자의 확인을 기다리는 중입니다.',
-      '- 내가 연 세션과 사용자가 공유한 세션만 보이고 쓸 수 있습니다. 결과는 관련 작업(task)에도 답장으로 요약해 둡니다.',
+      '- 내가 연 세션과 사용자가 공유한 세션(사용자가 "전부 공유"를 켜면 사용자의 모든 세션)이 목록에 보이고 쓸 수 있습니다. 사용자의 세션에는 사용자가 맡긴 일만 보내고, 결과는 관련 작업(task)에도 답장으로 요약해 둡니다.',
     ]),
     '',
     '## 규칙 / Rules',
@@ -508,7 +508,7 @@ function configFromSettings(s) {
   if (!s || !Object.keys(s).some((k) => k.startsWith('PICKLE_'))) return null;
   const off = (v) => /^(0|false|no|off)$/i.test(String(v ?? '').trim());
   return { port: Number(s.PICKLE_PORT) || undefined, host: s.PICKLE_HOST || undefined, publicUrl: s.PICKLE_PUBLIC_URL || '',
-    notifySessions: !off(s.PICKLE_NOTIFY_SESSIONS), sessions: s.PICKLE_SESSIONS || undefined, sessionCwd: s.PICKLE_SESSION_CWD || undefined };
+    notifySessions: !off(s.PICKLE_NOTIFY_SESSIONS), sessions: s.PICKLE_SESSIONS || undefined, shareAll: /^(1|true|yes|on)$/i.test(String(s.PICKLE_SHARE_ALL || '')), sessionCwd: s.PICKLE_SESSION_CWD || undefined };
 }
 const SESSION_MODES = ['off', 'ask', 'on'];
 const cleanUrl = (u) => {
@@ -576,7 +576,7 @@ module.exports = function picklePlugin(api) {
   const sessCwd = () => String(override().sessionCwd || C.sessionCwd || path.join(require('os').homedir(), 'pickle-work'));
   const event = () => { try { api.hub.publishEvent?.('pickle', { at: Date.now() }); } catch {} };
   const sessions = createSessions({ dir: api.dataDir, approvalsDir: path.join(api.baseDir, 'approvals'), ccd, store, tell, log: (m) => api.log?.(m),
-    getMode: sessMode, getCwd: sessCwd, onChange: event });
+    getMode: sessMode, getCwd: sessCwd, getShareAll: () => !!(override().shareAll ?? C.shareAll), onChange: event });
   let srv = null, listenError = '', retry = null, sessPoll = null;
   const listen = () => {
     srv = SHARED = createPickleServer({ store, getKey, publicBase, onReply, auth, sessions, log: (m) => api.log?.(m) });
@@ -606,7 +606,7 @@ module.exports = function picklePlugin(api) {
       if (!p.startsWith(R)) return false;
       const fail = (e) => { send(res, e.code && e.code < 600 ? e.code : 500, { error: e.message }); return true; };
       try {
-        if (p === R && req.method === 'GET') { send(res, 200, { items: store.fresh().items.slice().reverse(), statuses: STATUSES, ...info(), sessions: { mode: sessMode(), cwd: sessCwd(), ...sessions.data() } }); return true; }
+        if (p === R && req.method === 'GET') { send(res, 200, { items: store.fresh().items.slice().reverse(), statuses: STATUSES, ...info(), sessions: { mode: sessMode(), cwd: sessCwd(), shareAll: !!(override().shareAll ?? C.shareAll), ...sessions.data() } }); return true; }
         const m = /^\/show\/(P\d+)$/i.exec(p.slice(R.length));
         if (m && req.method === 'GET') { send(res, 200, { item: store.need(m[1]) }); return true; }
         if (req.method !== 'POST') { send(res, 405, { error: 'use POST' }); return true; }
@@ -628,6 +628,10 @@ module.exports = function picklePlugin(api) {
           send(res, 200, { ok: true, ...info() }); return true;
         }
         if (p === `${R}/sessions/decide`) { send(res, 200, { ok: true, request: await sessions.decide(String(b.id || ''), !!b.ok) }); return true; }
+        if (p === `${R}/sessions/share` && b.all !== undefined) {   // every running agent session at once
+          const o = override(); o.shareAll = !!b.all; fs.writeFileSync(OVERRIDE, JSON.stringify(o, null, 1)); event();
+          send(res, 200, { ok: true, shareAll: o.shareAll }); return true;
+        }
         if (p === `${R}/sessions/share`) { send(res, 200, { ok: true, grants: sessions.share(b.term, b.on !== false) }); return true; }
         if (p === `${R}/sessions/mode`) {
           const o = override();

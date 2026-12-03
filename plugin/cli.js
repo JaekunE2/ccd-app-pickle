@@ -102,13 +102,17 @@ module.exports = function cli(ctx) {
       const r = await call(`${R}/sessions/decide`, { id: id.toUpperCase(), ok: sub === 'allow' });
       return console.log(`${r.request.id} → ${r.request.status}${r.request.term ? ` (${r.request.term})` : ''}`);
     }
+    if ((sub === 'share' || sub === 'unshare') && flags.all) {
+      await call(`${R}/sessions/share`, { all: sub === 'share' });
+      return console.log(sub === 'share' ? 'all your running agent sessions are shared with Pickle' : 'share-all off (sessions shared one by one stay shared)');
+    }
     if (sub === 'share' || sub === 'unshare') {
       const term = id || (process.env.ACH_TERM_ID ? `t:${process.env.ACH_TERM_ID}` : '');
       if (!/^t:\d+$/.test(term)) die(`usage: ccd pickle ${sub} t:N   (Pickle may type into that session and read it)`);
       await call(`${R}/sessions/share`, { term, on: sub === 'share' });
       return console.log(`${term} ${sub === 'share' ? 'shared with' : 'no longer shared with'} Pickle`);
     }
-    die('usage: ccd pickle [ls|add|show|say|watch|unwatch|wait|done|drop|reopen|url|config|sessions [--mode off|ask|on] [--cwd DIR]|allow|deny <S1>|share|unshare t:N]');
+    die('usage: ccd pickle [ls|add|show|say|watch|unwatch|wait|done|drop|reopen|url|config|sessions [--mode off|ask|on] [--cwd DIR]|allow|deny <S1>|share|unshare t:N|--all]');
   }
   return { commands: { pickle } };
 };
