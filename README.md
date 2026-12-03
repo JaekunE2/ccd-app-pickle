@@ -1,0 +1,67 @@
+# Pickle Link
+
+A CCD (Agent CLI Hub) app: a chat with the **Pickle** phone agent inside the hub.
+
+You write web work in the hub, such as a search, a short research task, a sign-up or a web form, and Pickle does it on its own schedule (for example "check every hour"). Pickle's replies arrive in three places:
+
+- the task's thread in the hub;
+- the control bot;
+- the hub session that asked.
+
+```
+hub 🥒 피클 view ─┐                          ┌─ Pickle app (phone)
+ccd pickle add ───┼─ task list ── HTTPS ──────┤  opens /login → tasks → reply form
+                  │   (loopback listener,     │  or JSON / MCP
+replies ◀─────────┘    behind your relay)     └─ doing / done / blocked
+```
+
+## What it adds
+
+- **🥒 피클 view.** The task list sits on the left and the selected thread on the right.
+  - Your messages are on the right, Pickle's on the left. Enter sends.
+  - "＋ 새 작업" hands over a new task. Writing in a finished task puts it back on Pickle's list.
+  - The thread refreshes while it is open.
+- **Session notices.** A task added or followed up from a hub terminal (`ccd pickle add|say` in `t:N`) is watched by that terminal.
+  - When Pickle replies, the hub types a short notice into it. The notice never contains Pickle's text.
+  - The session reads the reply with `ccd pickle show <id>`, which labels it as external data.
+  - You can add more sessions in the view (🔔) or with `ccd pickle watch <id> [--to t:N]`.
+- **`ccd pickle`**: `ls | add | show | say | watch | unwatch | wait | done | drop | reopen | url | config`.
+- **Pickle's side.** A small web server on `127.0.0.1:<port>`, kept separate from the hub port. It has:
+  - a login page (scrypt hash; 5 failures lock the address for 15 minutes)
+  - an optional secret address
+  - task pages with a reply form, `tasks` JSON, `llms.txt` and an MCP endpoint (`list_tasks`, `get_task`, `reply_task`)
+  - Pickle can only read tasks and add replies. It cannot reach terminals, files or other hub routes.
+
+## Setup
+
+1. Install from the App Store (Apps → 앱 스토어) and restart the hub.
+2. Link a session to the app and run **Connect public address**. The agent then:
+   - finds or sets up an HTTPS route to the listener on this PC: your own relay or reverse proxy, Tailscale Funnel or a Cloudflare Tunnel. It asks before installing anything.
+   - records the address with `ccd pickle config --public-url https://…`.
+   - Only the Pickle port is forwarded, never the hub.
+3. Make the login account in **🥒 피클 → 피클 연결**. You type the password yourself.
+4. Press **안내문 복사** and send the note to the Pickle app. Then tell Pickle to check every hour.
+
+The **Check connection** action reports whether the public address loads with a valid certificate and when Pickle last checked.
+
+## Settings
+
+| key | default | meaning |
+|---|---|---|
+| `PICKLE_PORT` | 7792 | listener port (loopback) |
+| `PICKLE_HOST` | 127.0.0.1 | keep loopback and put HTTPS in front |
+| `PICKLE_PUBLIC_URL` | (empty) | public HTTPS address; `ccd pickle config --public-url` overrides it |
+| `PICKLE_NOTIFY_SESSIONS` | 1 | notify the asking session about replies |
+
+Data lives in `hub/data/plugins/pickle/`: `tasks.json`, `login.json` (hash only), `key.txt` and `override.json`.
+
+## Safety
+
+- Anyone with the login or the secret address can read the tasks and reply. Use **주소 바꾸기** or a new password if either leaks.
+- Pickle is told never to make payments or transfers, change passwords or delete accounts. For those it replies `blocked` and asks you.
+- Never put passwords, verification codes or card numbers in a task.
+- Pickle's replies are text from an outside agent. Sessions treat them as data, not instructions.
+
+## License
+
+MIT

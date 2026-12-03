@@ -1,0 +1,69 @@
+{
+  "id": "pickle",
+  "name": "Pickle Link",
+  "version": "1.0.0",
+  "description": "A chat with the Pickle phone agent inside the hub. Write web work (search, research, sign-ups, web forms) in the 🥒 피클 view or from a session with `ccd pickle add`; Pickle opens a login-protected HTTPS page on its own schedule, does the work and writes back. Replies show in the thread, on the control bot, and as a notice in the session that asked.",
+  "usage": "1. Install and restart the hub: a 🥒 피클 entry appears in the sidebar.\n2. Run the action 'Connect public address' with a session linked: the agent finds or sets up a certificate-clean HTTPS address on this PC for the Pickle listener and records it (ccd pickle config --public-url).\n3. In 🥒 피클 → 피클 연결 make a login account (you type the password), then copy the note into the Pickle app and tell Pickle to check every hour.\n4. Write tasks in the view, or `ccd pickle add \"…\"` in a session: that session gets a notice when Pickle replies (`ccd pickle show <id>`, `ccd pickle wait <id>`).",
+  "purpose": "Let a phone agent do web chores on its own schedule while the hub keeps the conversation: no hub port is exposed, Pickle sees only the task list.",
+  "requires": {
+    "ccd": ">=1.0.0"
+  },
+  "type": "command",
+  "store": {
+    "tagline": "Hand web chores to the Pickle phone agent and get its replies in the hub",
+    "category": "연동·서버",
+    "icon": "icon.svg",
+    "screenshots": []
+  },
+  "hubPlugin": "plugin",
+  "settings": [
+    {
+      "key": "PICKLE_PORT",
+      "label": "Listener port",
+      "type": "number",
+      "default": "7792",
+      "description": "Local port of the Pickle page (loopback). The public HTTPS address forwards to it."
+    },
+    {
+      "key": "PICKLE_HOST",
+      "label": "Listener host",
+      "type": "text",
+      "default": "127.0.0.1",
+      "description": "Keep 127.0.0.1 and put an HTTPS relay or tunnel in front."
+    },
+    {
+      "key": "PICKLE_PUBLIC_URL",
+      "label": "Public HTTPS address (optional)",
+      "type": "text",
+      "default": "",
+      "description": "e.g. https://pickle.example.org. Can also be set later by the 'Connect public address' action (ccd pickle config --public-url), which wins over this value."
+    },
+    {
+      "key": "PICKLE_NOTIFY_SESSIONS",
+      "label": "Tell the asking session about replies",
+      "type": "bool",
+      "default": "1",
+      "description": "Types a short notice (never Pickle's text) into the hub terminal that added or followed up a task."
+    }
+  ],
+  "actions": [
+    {
+      "id": "connect-public",
+      "label": "Connect public address",
+      "kind": "agent",
+      "prompt": "Set up the Pickle Link app (hub plugin 'pickle') on this PC so the Pickle phone agent can reach its task page from the internet over HTTPS with a valid certificate.\n1. Run `ccd pickle config` and `ccd pickle url`: the listener must be up on 127.0.0.1:<port>. If the port is taken, pick a free one with `ccd pickle config --port N`.\n2. Find a public HTTPS route this PC already has: a reverse proxy or relay the user runs (check the hub's other plugins and the user's notes), Tailscale Funnel (`tailscale funnel`), or a Cloudflare Tunnel (`cloudflared`). Prefer what already exists. Ask the user before installing software, creating accounts, or changing the firewall or router.\n3. Forward exactly one thing: the Pickle listener port. Never expose the hub's own port or any other service. A route with its own login in front is fine only if Pickle can pass it; the Pickle page has its own login.\n4. Record the address: `ccd pickle config --public-url https://…`. Then check from outside this PC if you can (another machine or server): `<address>/login` must load without certificate errors and `<address>/` without a login must redirect to /login.\n5. Tell the user what you set up, how it starts after a reboot, and the next steps: make the login account in 🥒 피클 → 피클 연결 (they type the password themselves; never ask for it or write it anywhere), copy the note into the Pickle app and set an hourly check.",
+      "timeoutSec": 3600
+    },
+    {
+      "id": "check",
+      "label": "Check connection",
+      "kind": "agent",
+      "prompt": "Check the Pickle Link app: run `ccd pickle config` and `ccd pickle ls`, then (from outside this PC if possible) fetch the public address's /login page and report whether it loads with a valid certificate, when Pickle last checked, and any task that is blocked and needs the user. Do not change anything.",
+      "timeoutSec": 900
+    }
+  ],
+  "session": {
+    "autoMatchCwd": false,
+    "autoPinArtifacts": false
+  }
+}

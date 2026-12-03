@@ -1,0 +1,9 @@
+# Changelog
+
+## 1.0.0
+
+- First release.
+- The 🥒 피클 view is a chat: a thread per task, Enter sends, and it updates live.
+- The asking session gets a notice for each reply. Commands: `ccd pickle watch`, `ccd pickle wait`.
+- Pickle signs in on a login page; a secret address and MCP are also available.
+- The public address can be recorded at runtime with `ccd pickle config --public-url`. The agent actions "Connect public address" and "Check connection" use it.

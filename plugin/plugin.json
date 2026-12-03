@@ -1,0 +1,34 @@
+{
+  "id": "pickle",
+  "name": "Pickle",
+  "description": "A chat with the Pickle phone agent for web work (search, research, sign-ups, web forms): write a task in the hub or from a session, Pickle checks a login-protected HTTPS address on its own schedule (HTML, JSON or MCP) and writes back; its replies show in the hub thread, on Telegram and as a notice in the session that asked",
+  "apiVersion": 1,
+  "server": "server.js",
+  "cli": "cli.js",
+  "scripts": [
+    "ui.js"
+  ],
+  "valueFlags": [
+    "title",
+    "status",
+    "port",
+    "public-url"
+  ],
+  "help": [
+    "  pickle [ls] [--all] | add \"task\" [--title T] | show <id> | say <id> \"text\" | watch|unwatch <id> [--to t:N] | wait <id> | done|drop|reopen <id> | url | config [--public-url U] [--port N]   web tasks for the Pickle agent (plugin pickle)"
+  ],
+  "routes": [
+    "GET  /api/plugins/pickle              tasks + external address + last Pickle visit",
+    "POST /api/plugins/pickle/add          { text, title?, by? }  (by t:N = that session gets reply notices)",
+    "POST /api/plugins/pickle/say          { id, text, by? }",
+    "POST /api/plugins/pickle/status       { id, status }",
+    "POST /api/plugins/pickle/watch        { id, term: 't:N', on }",
+    "POST /api/plugins/pickle/config       { publicUrl?, port?, reset? }",
+    "POST /api/plugins/pickle/login        { user, password } | { clear: true }",
+    "POST /api/plugins/pickle/rotate       new secret address (the old one stops working)",
+    "external listener 127.0.0.1:<port>: /login, /, /tasks, /t/<id>, /t/<id>/reply, /mcp (put an HTTPS relay in front)"
+  ],
+  "requires": {
+    "ccd": ">=1.0.0"
+  }
+}
