@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- The session notice and CLI hints are in English, so they read the same on every hub.
+
 ## 1.0.0
 
 - First release.

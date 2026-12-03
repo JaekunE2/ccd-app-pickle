@@ -73,7 +73,7 @@ module.exports = function cli(ctx) {
       if (flags.port !== undefined) body.port = Number(flags.port);
       if (flags.reset) body.reset = true;
       const r = Object.keys(body).length ? await call(`${R}/config`, body) : await call(R);
-      return console.log(`public: ${r.publicUrl || '(none)'}\nlogin: ${r.loginUrl}${r.loginUser ? ` (user ${r.loginUser})` : ' (no login account yet: hub 🥒 피클 → 피클 연결)'}\nlistening: ${r.host}:${r.port} ${r.listening ? 'yes' : `no${r.listenError ? ` (${r.listenError})` : ''}`}`);
+      return console.log(`public: ${r.publicUrl || '(none)'}\nlogin: ${r.loginUrl}${r.loginUser ? ` (user ${r.loginUser})` : ' (no login account yet: hub Pickle view → connection)'}\nlistening: ${r.host}:${r.port} ${r.listening ? 'yes' : `no${r.listenError ? ` (${r.listenError})` : ''}`}`);
     }
     if (['done', 'drop', 'reopen'].includes(sub)) {
       if (!id) die(`usage: ccd pickle ${sub} <id>`);
