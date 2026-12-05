@@ -30,6 +30,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { createSessions } = require('./sessions');
 const { createFiles, parseMultipart } = require('./files');
+const { createAndroid } = require('./android');
 
 const STATUSES = ['open', 'doing', 'done', 'blocked', 'dropped'];
 const STATUS_KO = { open: '대기', doing: '진행 중', done: '완료', blocked: '막힘', dropped: '취소' };
@@ -393,7 +394,7 @@ function createAuth(dir) {
   };
 }
 
-function createPickleServer({ store, getKey, publicBase, onReply, auth = null, sessions = null, files = null, onUpload = null, log = () => {} }) {
+function createPickleServer({ store, getKey, publicBase, onReply, auth = null, sessions = null, files = null, onUpload = null, android = null, log = () => {} }) {
   const hits = new Map();   // ip -> [count, windowStart]
   const limited = (ip) => {
     const t = Date.now(), h = hits.get(ip) || [0, t];
@@ -434,7 +435,8 @@ function createPickleServer({ store, getKey, publicBase, onReply, auth = null, s
 
   return http.createServer(async (req, res) => {
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
-    if (limited(ip)) return send(res, 429, 'text/plain; charset=utf-8', 'too many requests');
+    // the android control page refreshes its screen every 1.5 s; that polling does not count toward the limit (login is still checked)
+    if (!/\/android\/api\/screen\.png$/.test(req.url.split('?')[0]) && limited(ip)) return send(res, 429, 'text/plain; charset=utf-8', 'too many requests');
     const url = new URL(req.url, 'http://x');
     const parts = url.pathname.split('/').filter(Boolean);
     const key = getKey();
@@ -469,11 +471,12 @@ function createPickleServer({ store, getKey, publicBase, onReply, auth = null, s
     const wantsJson = () => /json/.test(req.headers.accept || '') && !/html/.test(req.headers.accept || '');
     const postedJson = () => /json/i.test(req.headers['content-type'] || '') || /json/.test(req.headers.accept || '');
     try {
+      if (rest[0] === 'android' && android) return android.handle(req, res, rest.slice(1), url.search);
       if (req.method === 'GET' && (!rest.length || rest[0] === 'index.html')) { store.visit('html'); return send(res, 200, 'text/html; charset=utf-8', listPage(store, base, sessMode)); }
       if (req.method === 'GET' && rest.length === 1 && ['llms.txt', 'guide.txt', 'README.md'].includes(rest[0])) {
         store.visit('text');
         const open = store.fresh().items.filter(store.forPickle).map((it) => `- ${it.id} [${it.status}] ${it.title} → ${base}/t/${it.id}`).join('\n');
-        return send(res, 200, 'text/plain; charset=utf-8', `${guideText(base, sessMode)}\n## 처리할 작업\n${open || '(없음 / none)'}\n`);
+        return send(res, 200, 'text/plain; charset=utf-8', `${guideText(base, sessMode)}${android && android.enabled() ? android.guide(base) : ''}\n## 처리할 작업\n${open || '(없음 / none)'}\n`);
       }
       // Pickle starts a conversation
       if (rest[0] === 'new' && rest.length === 1) {
@@ -684,9 +687,10 @@ module.exports = function picklePlugin(api) {
   const onUpload = (f) => {
     if (f.task) { try { const it = store.pickleReply(f.task, `${f.note ? `${f.note}\n` : ''}@${f.id}`); onReply(it); } catch (e) { api.log?.(`[pickle] upload to ${f.task}: ${e.message}`); } } else event();
   };
+  const android = createAndroid(() => override().android ?? C?.android ?? null);
   let srv = null, listenError = '', retry = null, sessPoll = null;
   const listen = () => {
-    srv = SHARED = createPickleServer({ store, getKey, publicBase, onReply, auth, sessions, files, onUpload, log: (m) => api.log?.(m) });
+    srv = SHARED = createPickleServer({ store, getKey, publicBase, onReply, auth, sessions, files, onUpload, android, log: (m) => api.log?.(m) });
     srv.on('error', (e) => { listenError = e.message; api.log?.(`[pickle] listen ${host}:${port}: ${e.message}`); });
     srv.listen(port, host, () => { listenError = ''; });
   };
