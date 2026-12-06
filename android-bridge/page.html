@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Android (GX10)</title>
+<style>
+body{margin:0;font:14px system-ui,sans-serif;background:#111;color:#eee;display:flex;gap:12px;padding:10px;flex-wrap:wrap}
+#wrap{position:relative;flex:0 0 auto}
+#scr{height:calc(100vh - 20px);max-height:900px;border:1px solid #444;border-radius:10px;cursor:crosshair;user-select:none;-webkit-user-drag:none;display:block}
+#side{flex:1 1 320px;min-width:300px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 20px)}
+button{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover{background:#3a3a3a}
+input{background:#1c1c1c;color:#eee;border:1px solid #555;border-radius:6px;padding:6px;flex:1}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#ui{overflow:auto;flex:1;border:1px solid #333;border-radius:6px;padding:4px;font-size:12px}
+#ui div{padding:3px 4px;border-bottom:1px solid #222;cursor:pointer}#ui div:hover{background:#263238}
+.c{color:#8bc34a}.e{color:#ffb74d}
+#st{color:#aaa;font-size:12px}
+</style></head><body>
+<div id="wrap"><img id="scr" alt="screen" draggable="false"></div>
+<div id="side">
+  <div id="st">연결 중…</div>
+  <div class="row">
+    <button data-k="back" title="뒤로">◀ Back</button><button data-k="home">● Home</button><button data-k="recents">■ 최근</button>
+    <button data-k="enter">Enter</button><button data-k="del">⌫</button>
+    <button data-s="up">▲ 위로 스와이프</button><button data-s="down">▼ 아래로</button>
+  </div>
+  <div class="row"><input id="txt" placeholder="입력할 글자 (Enter로 전송)"><button id="send">입력</button></div>
+  <div class="row"><input id="url" placeholder="URL 또는 패키지명 (com.android.settings)"><button id="open">열기</button><button id="apps">앱 목록</button></div>
+  <div class="row"><button id="uib">화면 요소 읽기</button><label><input type="checkbox" id="auto" checked style="flex:0"> 자동 새로고침</label></div>
+  <div id="ui"></div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const st = (t) => ($('#st').textContent = t);
+let W = 720, H = 1440, busy = false;
+async function api(p, b) {
+  const r = await fetch('api/' + p, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+async function shot() {
+  if (busy) return; busy = true;
+  try {
+    const r = await fetch('api/screen.png?t=' + Date.now());
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    const u = URL.createObjectURL(await r.blob()); const old = $('#scr').src; $('#scr').src = u; if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+  } catch (e) { st('화면 오류: ' + e.message); } finally { busy = false; }
+}
+async function info() { try { const i = await api('info'); W = i.w; H = i.h; st(`Android ${i.android} · ${i.w}×${i.h} · ${i.foreground || ''}`); } catch (e) { st('오류: ' + e.message); } }
+const act = async (p, b) => { try { await api(p, b); setTimeout(shot, 350); setTimeout(info, 900); } catch (e) { st('오류: ' + e.message); } };
+// click = tap, drag = swipe, hold = long press
+let down = null;
+const pos = (ev) => { const r = $('#scr').getBoundingClientRect(); return { x: Math.round((ev.clientX - r.left) * W / r.width), y: Math.round((ev.clientY - r.top) * H / r.height) }; };
+$('#scr').addEventListener('pointerdown', (ev) => { down = { ...pos(ev), t: Date.now() }; ev.preventDefault(); });
+$('#scr').addEventListener('pointerup', (ev) => {
+  if (!down) return; const p = pos(ev), d = Math.hypot(p.x - down.x, p.y - down.y), dt = Date.now() - down.t;
+  if (d > 20) act('swipe', { x1: down.x, y1: down.y, x2: p.x, y2: p.y, ms: Math.max(150, Math.min(dt, 1500)) });
+  else if (dt > 600) act('longpress', { x: p.x, y: p.y, ms: 900 });
+  else act('tap', { x: p.x, y: p.y });
+  down = null;
+});
+document.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => act('key', { key: b.dataset.k })));
+document.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => act('swipe', { dir: b.dataset.s })));
+const send = () => { const t = $('#txt').value; if (!t) return; act('text', { text: t }); $('#txt').value = ''; };
+$('#send').onclick = send; $('#txt').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+$('#open').onclick = () => { const v = $('#url').value.trim(); if (!v) return; act(/^[\w]+(\.[\w]+)+$/.test(v) && !/^www\./.test(v) ? 'launch' : 'open', /^[\w]+(\.[\w]+)+$/.test(v) && !/^www\./.test(v) ? { pkg: v } : { url: /^\w+:/.test(v) ? v : 'https://' + v }); };
+$('#apps').onclick = async () => { try { const a = await api('apps'); $('#ui').innerHTML = a.packages.map((p) => `<div data-p="${p}">${p}</div>`).join('') || '(설치된 앱 없음)'; $('#ui').querySelectorAll('[data-p]').forEach((d) => (d.onclick = () => act('launch', { pkg: d.dataset.p }))); } catch (e) { st('오류: ' + e.message); } };
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+$('#uib').onclick = async () => { try { st('화면 요소 읽는 중…'); const u = await api('ui'); $('#ui').innerHTML = u.elements.map((e) => `<div data-i="${e.i}" class="${e.editable ? 'e' : e.clickable ? 'c' : ''}">#${e.i} ${esc(e.text || e.desc || e.id || e.cls)} <small>(${e.x},${e.y})</small></div>`).join(''); $('#ui').querySelectorAll('[data-i]').forEach((d) => (d.onclick = () => act('tap', { i: +d.dataset.i }))); info(); } catch (e) { st('오류: ' + e.message); } };
+info(); shot();
+setInterval(() => { if ($('#auto').checked && !document.hidden) shot(); }, 1500);
+</script>
+</body></html>

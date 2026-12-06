@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Android: give Pickle a real Android device to drive like a web page, at `/android/` (behind the hub login / secret address).
+  - **Two kinds, both selectable:** a Redroid **emulator** (no Google Play; good for quick/throwaway use) and a **real phone** over adb Wi-Fi debugging (Play Store, Google account, camera, identity-verification apps all work on real hardware). Register one or many in `override.json` under `pickle.android.devices`; `/android/` shows a picker when there is more than one, or goes straight in for a single device.
+  - **Bring your own bridge** — nothing is tied to one server. The included `android-bridge/` folder (bridge.js, page.html, Dockerfile) plus `android-bridge/README.md` is a from-scratch guide: build the bridge image, attach an emulator (option A) or a real phone via wireless-debugging pairing + `tcpip 5555` (option B), then point `pickle.android` at it.
+  - Control page: click = tap, drag = swipe, hold = long-press; back/home/recents/enter, text & URL input, element list. JSON API for scripts: `info`, `screen.png`, `ui`, `tap`, `swipe`, `longpress`, `text`, `key`, `apps`, `launch`, `open`, `install`, `uninstall`. Korean text via ADBKeyBoard.
+  - Optional per-bridge token auth and TLS for bridges exposed outside the hub proxy.
+  - Back-compatible with a single `pickle.android` `{ target, socks }`.
+
 ## 1.2.0
 
 - Files go both ways, like uploads in a session chat. Each file gets an id such as `F3`; write `@F3` in a message to point at it.
