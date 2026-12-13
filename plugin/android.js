@@ -148,7 +148,15 @@ ${multi ? list + '\n' : ''}- 브라우저: ${base}/android/  (기기 선택 후)
   GET  ${P}/api/apps            설치된 앱     POST ${P}/api/launch {"pkg":"com..."}
   POST ${P}/api/open            {"url":"https://..."}  (브라우저/딥링크)
   POST ${P}/api/install         본문 = APK 파일    POST ${P}/api/uninstall {"pkg"}
-순서: ui로 요소 확인 → tap/text → screen.png로 결과 확인. 결제·송금·본인인증·계정 비밀번호 입력은 사용자에게 먼저 물어보세요.
+  --- 웹페이지(브라우저)는 CDP로 한 번에 — 스크린샷·스크롤 없이, 토큰·속도 절약 ---
+  GET  ${P}/api/web             현재 탭 전체 텍스트 {url,title,text}  (?links=1 클릭가능 목록도, ?max=N 길이제한, ?match=주소일부 탭선택)
+  GET  ${P}/api/web/tabs        열린 탭 목록 [{title,url}]
+  POST ${P}/api/web/eval        {"js":"... return 값"}   페이지에서 JS 실행해 값 받기
+  POST ${P}/api/web/click       {"selector":"CSS"} | {"text":"보이는 글자"}   요소 클릭(화면 밖이어도 됨)
+  POST ${P}/api/web/fill        {"selector":"CSS","value":"..."}   입력칸 값 채우기
+  POST ${P}/api/web/goto        {"url":"https://..."}   현재 탭 이동
+순서(앱): ui로 요소 확인 → tap/text → screen.png로 결과 확인.
+순서(웹): 브라우저에 떠 있는 페이지는 screen.png 말고 /api/web(필요하면 ?links=1)으로 본문을 한 번에 읽고, click/fill/eval로 조작하세요 — 스크롤·캡처 없이 전체가 들어와 토큰이 훨씬 적습니다. 결제·송금·본인인증·계정 비밀번호 입력은 사용자에게 먼저 물어보세요.
 `;
     },
   };

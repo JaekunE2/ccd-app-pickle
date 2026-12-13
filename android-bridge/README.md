@@ -90,6 +90,14 @@ Pickle 서버의 `override.json`(또는 config.json)의 `pickle.android`에 등�
 - 브라우저: `https://<Pickle 공개주소>/android/` (로그인 후) → 기기 선택 → 화면 클릭=탭, 끌기=스와이프
 - 스크립트/Pickle: `…/android/<id>/api/info`, `…/api/screen.png`, `…/api/tap` 등. 기본 기기는 `…/android/api/…` 로도 됩니다.
 
+## 웹페이지는 CDP로 한 번에 (토큰·속도 절약)
+브라우저(Chrome)에 떠 있는 페이지는 스크린샷·스크롤 대신 Chrome DevTools로 **본문 전체를 한 번에** 읽고 조작합니다. 폰에서 크롬 원격 디버깅이 켜져 있으면(adb 연결 시 기본 노출) 추가 설정 없이 동작합니다.
+- `GET …/api/web` → 현재 탭 `{url,title,text}` (`?links=1` 클릭가능 목록, `?max=N` 길이제한, `?match=주소일부` 탭선택)
+- `GET …/api/web/tabs` → 열린 탭 목록
+- `POST …/api/web/eval` `{"js":"… return 값"}` → 페이지에서 JS 실행
+- `POST …/api/web/click` `{"selector":"CSS"}`|`{"text":"보이는 글자"}` · `…/api/web/fill` `{"selector","value"}` · `…/api/web/goto` `{"url"}`
+- 브라우저 페이지 전용입니다. 네이티브 앱 화면은 기존 `ui`/`tap`/`screen.png` 그대로.
+
 ## 보안 메모
 - 외부에 직접 공개하려면 `BRIDGE_TOKEN_FILE`(토큰) + `BRIDGE_TLS_*`(HTTPS)를 쓰고, 가능하면 Pickle 서버
   리버스 프록시 뒤(로그인 보호)에만 두세요. adb는 페어링 키가 있어야 붙으므로 키 파일을 안전히 보관하세요.

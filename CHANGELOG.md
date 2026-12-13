@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- Android web pages: read and drive the browser through Chrome DevTools (CDP), not screenshots — the whole page at once, far fewer tokens and much faster than `screen.png` + scrolling.
+  - `GET /api/web` returns the current tab's `{url, title, text}` in one call (`?links=1` also lists clickable elements, `?max=N` caps the text, `?match=<url part>` picks a tab).
+  - `GET /api/web/tabs` lists open tabs; `POST /api/web/eval {js}` runs JS in the page and returns its value; `POST /api/web/click {selector|text}`, `/api/web/fill {selector,value}` and `/api/web/goto {url}` act without coordinates.
+  - Works for pages open in Chrome (and any in-app WebView with web debugging on); native app screens still use `ui`/`tap`/`screen.png`. The socket is auto-detected (Chrome, Samsung Internet, WebView). No new dependencies — a tiny built-in WebSocket client.
+  - All existing endpoints are unchanged.
+
 ## 1.3.0
 
 - Android: give Pickle a real Android device to drive like a web page, at `/android/` (behind the hub login / secret address).

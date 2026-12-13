@@ -18,6 +18,13 @@
 //   POST /api/install          body = APK bytes (Content-Type: application/vnd.android.package-archive)
 //   POST /api/uninstall        {pkg}
 //   POST /api/shell            {cmd}    (adb shell, 30 s limit) — only when BRIDGE_SHELL=1
+//   --- web (browser via Chrome DevTools; no screenshots, reads the whole page at once) ---
+//   GET  /api/web              {url,title,text,truncated}  (?links=1 adds a clickable list, ?max=N caps text, ?match=urlpart picks a tab)
+//   GET  /api/web/tabs         open browser tabs [{title,url}]
+//   POST /api/web/eval         {js}                 run JS in the page, return its (JSON) value
+//   POST /api/web/click        {selector} | {text}  click an element (by CSS selector or visible text)
+//   POST /api/web/fill         {selector,value}     set an input/textarea value (fires input+change)
+//   POST /api/web/goto         {url}                navigate the current tab
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -157,6 +164,110 @@ function authorized(req, res, u) {
   return false;
 }
 
+// ---------- Chrome DevTools (CDP) web access ------------------------------------------------------
+// Read a whole web page's text, click by selector/text, run JS, navigate — through the browser's
+// devtools remote socket. No screenshots, no scrolling: a big token + latency win over screencap + /api/ui.
+// Works for pages open in Chrome (and any in-app WebView that enabled web debugging). No npm deps.
+const net = require('net');
+const CDP_PORT = Number(process.env.CDP_PORT || (9222 + (PORT % 100)));
+let cdpSocketName = '';
+async function cdpDetectSocket() {
+  const o = await sh('cat /proc/net/unix').catch(() => '');
+  const names = [...o.matchAll(/@([A-Za-z0-9_]*devtools_remote[A-Za-z0-9_]*)/g)].map((m) => m[1]);
+  return names.find((n) => n === 'chrome_devtools_remote') || names.find((n) => /sbrowser|samsung/i.test(n))
+      || names.find((n) => /webview/i.test(n)) || names[0] || '';
+}
+async function cdpForward() {
+  if (!cdpSocketName) cdpSocketName = await cdpDetectSocket();
+  if (!cdpSocketName) throw new Error('no devtools socket — open a page in Chrome (web debugging must be on)');
+  await adb(['forward', `tcp:${CDP_PORT}`, `localabstract:${cdpSocketName}`]);
+  return CDP_PORT;
+}
+function httpJson(port, path_) {
+  return new Promise((ok, bad) => {
+    const r = http.get({ host: '127.0.0.1', port, path: path_, timeout: 8000 }, (resp) => {
+      const c = []; resp.on('data', (d) => c.push(d));
+      resp.on('end', () => { try { ok(JSON.parse(Buffer.concat(c).toString())); } catch (e) { bad(e); } });
+    });
+    r.on('error', bad); r.on('timeout', () => r.destroy(new Error('devtools /json timeout')));
+  });
+}
+async function cdpPickTarget(port, match) {
+  const tabs = await httpJson(port, '/json');
+  const pages = tabs.filter((t) => t.type === 'page' && /^https?:/.test(t.url || ''));
+  const pick = (match ? pages.find((t) => (t.url + ' ' + t.title).includes(match)) : null) || pages[0];
+  if (!pick) throw new Error('no web page open in the browser');
+  return pick;
+}
+function wsEncode(payload) {
+  const len = payload.length, mask = crypto.randomBytes(4);
+  let head;
+  if (len < 126) head = Buffer.from([0x81, 0x80 | len]);
+  else if (len < 0x10000) { head = Buffer.alloc(4); head[0] = 0x81; head[1] = 0xfe; head.writeUInt16BE(len, 2); }
+  else { head = Buffer.alloc(10); head[0] = 0x81; head[1] = 0xff; head.writeBigUInt64BE(BigInt(len), 2); }
+  const out = Buffer.allocUnsafe(len);
+  for (let i = 0; i < len; i++) out[i] = payload[i] ^ mask[i & 3];
+  return Buffer.concat([head, mask, out]);
+}
+function wsDecode(buf) {
+  if (buf.length < 2) return null;
+  const masked = (buf[1] & 0x80) !== 0; let len = buf[1] & 0x7f, off = 2;
+  if (len === 126) { if (buf.length < 4) return null; len = buf.readUInt16BE(2); off = 4; }
+  else if (len === 127) { if (buf.length < 10) return null; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+  if (masked) off += 4;
+  if (buf.length < off + len) return null;
+  let payload = buf.subarray(off, off + len);
+  if (masked) { const m = buf.subarray(off - 4, off), c = Buffer.from(payload); for (let i = 0; i < c.length; i++) c[i] ^= m[i & 3]; payload = c; }
+  return { fin: (buf[0] & 0x80) !== 0, opcode: buf[0] & 0x0f, payload, rest: buf.subarray(off + len) };
+}
+function cdpEval(wsUrl, expression) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(wsUrl), key = crypto.randomBytes(16).toString('base64');
+    const sock = net.connect(Number(u.port), u.hostname);
+    let buf = Buffer.alloc(0), up = false, frag = [], done = false;
+    const fail = (e) => { if (done) return; done = true; try { sock.destroy(); } catch {} reject(e instanceof Error ? e : new Error(String(e))); };
+    const ok = (v) => { if (done) return; done = true; try { sock.end(); } catch {} resolve(v); };
+    sock.setTimeout(20000, () => fail(new Error('cdp timeout')));
+    sock.on('error', fail);
+    sock.on('connect', () => sock.write(`GET ${u.pathname}${u.search} HTTP/1.1\r\nHost: ${u.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`));
+    sock.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (!up) {
+        const i = buf.indexOf('\r\n\r\n'); if (i < 0) return;
+        if (!(buf.subarray(0, i).toString() + ' ').includes(' 101 ')) return fail(new Error('ws handshake failed'));
+        up = true; buf = buf.subarray(i + 4);
+        sock.write(wsEncode(Buffer.from(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true, userGesture: true } }))));
+      }
+      for (;;) {
+        const f = wsDecode(buf); if (!f) break; buf = f.rest;
+        if (f.opcode === 0x8) return fail(new Error('cdp closed'));
+        if (f.opcode !== 0x0 && f.opcode !== 0x1) continue;      // skip ping/pong/binary control frames
+        frag.push(f.payload); if (!f.fin) continue;
+        const msg = Buffer.concat(frag).toString(); frag = [];
+        let j; try { j = JSON.parse(msg); } catch { continue; }
+        if (j.id !== 1) continue;
+        if (j.error) return fail(new Error(j.error.message || 'cdp error'));
+        const r = j.result || {};
+        if (r.exceptionDetails) return fail(new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text || 'page JS error'));
+        return ok(r.result ? r.result.value : undefined);
+      }
+    });
+  });
+}
+async function web(expression, match) {
+  await ensure();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const port = await cdpForward();
+      const target = await cdpPickTarget(port, match);
+      return await cdpEval(target.webSocketDebuggerUrl, expression);
+    } catch (e) {
+      cdpSocketName = '';                 // force a fresh socket detect on the retry
+      if (attempt) throw e;
+    }
+  }
+}
+
 const handler = async (req, res) => {
   const u = new URL(req.url, 'http://x');
   const p = u.pathname.replace(/\/+$/, '') || '/';
@@ -243,6 +354,41 @@ const handler = async (req, res) => {
       case 'POST /api/shell': {
         if (!ALLOW_SHELL) return json(res, 403, { error: 'shell disabled (BRIDGE_SHELL=1)' });
         return json(res, 200, { out: await sh(String(B.cmd || '')) });
+      }
+      case 'GET /api/web': {
+        const max = Math.min(Number(u.searchParams.get('max')) || 20000, 400000);
+        const links = u.searchParams.get('links') != null;
+        const match = u.searchParams.get('match') || '';
+        const expr = `(()=>{const p=document.querySelector('main,article')||document.body;let t=((p&&p.innerText)||'').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();const L=${max};const truncated=t.length>L;if(truncated)t=t.slice(0,L);const o={url:location.href,title:document.title,len:t.length,truncated,text:t};if(${links}){o.links=[...document.querySelectorAll('a[href],button,[role=button],input:not([type=hidden]),textarea,select')].slice(0,250).map((e,i)=>({i,tag:e.tagName.toLowerCase(),type:e.getAttribute('type')||'',text:(((e.innerText||e.value||e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.name||'')+'')).trim().slice(0,80),href:e.href||''})).filter(e=>e.text||e.href);}return o;})()`;
+        return json(res, 200, await web(expr, match));
+      }
+      case 'GET /api/web/tabs': {
+        await ensure(); const port = await cdpForward();
+        const tabs = (await httpJson(port, '/json')).filter((t) => t.type === 'page').map((t) => ({ title: t.title, url: t.url }));
+        return json(res, 200, { tabs });
+      }
+      case 'POST /api/web/eval': {
+        if (typeof B.js !== 'string' || !B.js) return json(res, 400, { error: 'need js (a snippet that returns a JSON value)' });
+        const expr = `(async()=>{const v=await (async()=>{${B.js}})();try{JSON.parse(JSON.stringify(v));return v;}catch(_){return v===undefined?null:String(v);}})()`;
+        return json(res, 200, { value: await web(expr, B.match || '') });
+      }
+      case 'POST /api/web/click': {
+        if (!B.selector && !B.text) return json(res, 400, { error: 'need selector or text' });
+        const expr = B.selector
+          ? `(()=>{const el=document.querySelector(${JSON.stringify(B.selector)});if(!el)return{ok:false,error:'no match'};el.scrollIntoView({block:'center'});el.click();return{ok:true,clicked:((el.innerText||el.value||'')+'').trim().slice(0,80),url:location.href};})()`
+          : `(()=>{const T=${JSON.stringify(String(B.text).toLowerCase())};const el=[...document.querySelectorAll('a,button,[role=button],input[type=submit],input[type=button],label,[onclick]')].find(e=>((e.innerText||e.value||e.getAttribute('aria-label')||'')+'').toLowerCase().includes(T));if(!el)return{ok:false,error:'no match'};el.scrollIntoView({block:'center'});el.click();return{ok:true,clicked:((el.innerText||el.value||'')+'').trim().slice(0,80),url:location.href};})()`;
+        return json(res, 200, await web(expr, B.match || ''));
+      }
+      case 'POST /api/web/fill': {
+        if (!B.selector) return json(res, 400, { error: 'need selector' });
+        const v = JSON.stringify(String(B.value == null ? '' : B.value));
+        const expr = `(()=>{const el=document.querySelector(${JSON.stringify(B.selector)});if(!el)return{ok:false,error:'no match'};el.focus();const d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value');try{d&&d.set?d.set.call(el,${v}):el.value=${v};}catch(_){el.value=${v};}el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return{ok:true};})()`;
+        return json(res, 200, await web(expr, B.match || ''));
+      }
+      case 'POST /api/web/goto': {
+        if (!B.url) return json(res, 400, { error: 'need url' });
+        const expr = `(()=>{location.href=${JSON.stringify(String(B.url))};return{ok:true,navigating:${JSON.stringify(String(B.url))}};})()`;
+        return json(res, 200, await web(expr, B.match || ''));
       }
     }
     return json(res, 404, { error: 'not found' });
